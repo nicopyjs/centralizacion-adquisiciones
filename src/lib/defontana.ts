@@ -1219,25 +1219,51 @@ export type ResumenDocsOC = {
   notasCredito: number;
   /** Partes de entrada por tipo de documento de inventario (PE, PE_CD, CI). */
   inventario: Record<string, number>;
+  /** Total con IVA facturado contra la OC (facturas menos notas de crédito). */
+  facturado: number;
+  /** Total con IVA de la OC (PurchaseOrder/Get.amountTotal). */
+  ocTotal: number;
+  estado: string;
+  /** "YYYY-MM-DD" */
+  fecha: string;
+  pedidas: number;
+  recibidas: number;
 };
 
 /**
- * Cuántos documentos tiene una OC, sin traer el detalle de cada uno (para los
- * avisos de la franja de la OC). Cada consulta falla por separado: si una cae,
- * esa parte queda en cero y no se cachea como definitiva.
+ * Cuántos documentos tiene una OC y cuánto se ha facturado, sin traer el
+ * detalle de cada uno (avisos de la franja de la OC y bandeja «Qué hacer hoy»).
+ * Cada consulta falla por separado: si una cae, esa parte queda en cero y el
+ * resultado no se da por completo (para no cachearlo como definitivo).
  */
 export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { completo: boolean }> {
-  const res: ResumenDocsOC = { facturas: 0, notasCredito: 0, inventario: {} };
+  const res: ResumenDocsOC = {
+    facturas: 0,
+    notasCredito: 0,
+    inventario: {},
+    facturado: 0,
+    ocTotal: 0,
+    estado: "",
+    fecha: "",
+    pedidas: 0,
+    recibidas: 0,
+  };
   let completo = true;
   await Promise.all([
     (async () => {
       try {
-        const d = await llamar<{ documents?: { documentType?: string }[] }>(
+        const d = await llamar<{ documents?: { documentType?: string; total?: number | string }[] }>(
           `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`
         );
         for (const x of d.documents ?? []) {
-          if (/^NC|nota de cr/i.test(x.documentType ?? "")) res.notasCredito++;
-          else res.facturas++;
+          const total = Math.abs(Number(x.total) || 0);
+          if (/^NC|nota de cr/i.test(x.documentType ?? "")) {
+            res.notasCredito++;
+            res.facturado -= total;
+          } else {
+            res.facturas++;
+            res.facturado += total;
+          }
         }
       } catch {
         completo = false;
@@ -1252,6 +1278,32 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
           for (const x of rc.inventoryDocumentList ?? []) {
             const t = x.docTypeInv ?? "";
             if (t) res.inventario[t] = (res.inventario[t] ?? 0) + 1;
+          }
+        }
+      } catch {
+        completo = false;
+      }
+    })(),
+    (async () => {
+      try {
+        const r = await llamar<{
+          purchaseOrderData?: {
+            receiptState?: string;
+            approveState?: string;
+            emissionState?: string;
+            emissionDate?: string;
+            amountTotal?: number;
+            purchaseOrderDetail?: { quantity?: number; receivedQuantity?: number }[];
+          } | null;
+        }>(`/api/PurchaseOrder/Get?Number=${numero}`);
+        const o = r.purchaseOrderData;
+        if (o) {
+          res.ocTotal = Number(o.amountTotal) || 0;
+          res.estado = estadoTextoOC(o);
+          res.fecha = (o.emissionDate ?? "").slice(0, 10);
+          for (const l of o.purchaseOrderDetail ?? []) {
+            res.pedidas += Number(l.quantity) || 0;
+            res.recibidas += Number(l.receivedQuantity) || 0;
           }
         }
       } catch {
