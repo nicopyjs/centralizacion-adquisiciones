@@ -5956,7 +5956,7 @@ function Detalle({
               return (
                 <Fragment key={it.fila}>
                 <tr
-                  className={`align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 ${it.ocAsociada ? "lg:border-b-0" : "border-b border-border/70"} ${fondoFila}`}
+                  className={`align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 ${it.ocAsociada ? "lg:border-b-0" : "border-b-2 border-slate-400"} ${fondoFila}`}
                 >
                   <td className="py-2 pl-4 pr-1.5 pt-3 max-lg:absolute max-lg:right-3 max-lg:top-3 max-lg:p-0">
                     <input
@@ -6276,7 +6276,7 @@ function Detalle({
                 </tr>
                 {it.ocAsociada && (
                 <tr
-                  className={`border-b border-border/70 last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
+                  className={`border-b-2 border-slate-400 last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
                     <p
