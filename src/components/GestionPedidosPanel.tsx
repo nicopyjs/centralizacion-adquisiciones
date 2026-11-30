@@ -40,6 +40,29 @@ type PedidoItem = {
   ocAsociada: string;
 };
 
+/** Resumen de documentos de una OC (facturas, partes de entrada, montos). */
+type DocsOC = {
+  facturas: number;
+  notasCredito: number;
+  inventario: Record<string, number>;
+  facturado: number;
+  ocTotal: number;
+  estado: string;
+  fecha: string;
+  pedidas: number;
+  recibidas: number;
+};
+
+/**
+ * Cuánto se aparta lo facturado del total de la OC (con IVA); null si calza.
+ * Se tolera una diferencia de redondeo (la 4753 difiere en $2 del neto).
+ */
+function diferenciaFactura(d: DocsOC): number | null {
+  if (d.facturas === 0 || !d.ocTotal) return null;
+  const dif = d.facturado - d.ocTotal;
+  return Math.abs(dif) > Math.max(10, d.ocTotal * 0.005) ? dif : null;
+}
+
 /** Datos de una OC de Defontana, para mostrarla junto al artículo. */
 type InfoOC = { proveedor: string; fecha: string; estado: string } | null;
 
@@ -353,6 +376,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
   const [fProveedor, setFProveedor] = useState("");
   const [fOC, setFOC] = useState("");
   const [fEstadoOC, setFEstadoOC] = useState("");
+  const [queHacerAbierto, setQueHacerAbierto] = useState(false);
   // Estado de cada OC en Defontana (Aprobado, Parcialmente Recepcionado…) y
   // cuándo se consultó: cambia con el tiempo, así que se refresca cada 5 min.
   const [estadoPorOC, setEstadoPorOC] = useState<Record<string, { estado: string; ts: number }>>({});
@@ -918,6 +942,27 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
     }
     return Array.from(m.values());
   }, [pedidosMarcados, pedidoActual, seleccionFilas]);
+
+  /** Desde «Qué hacer hoy»: abre el pedido aunque los filtros actuales lo oculten. */
+  function abrirDesdeQueHacer(p: PedidoResumen) {
+    setQueHacerAbierto(false);
+    setBusqueda("");
+    setFSolicitante("");
+    setFArea("");
+    setFCentro("");
+    setFDespacho("");
+    setFDesde("");
+    setFHasta("");
+    setFProveedor("");
+    setFOC("");
+    setFEstadoOC("");
+    aplicarSeleccion(new Set(), new Set());
+    setSeleccionado(p.pedidoId);
+    window.setTimeout(() => {
+      document.getElementById(`pedido-${p.pedidoId}`)?.scrollIntoView({ block: "nearest" });
+      if (window.innerWidth < 1024) detalleRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, 300);
+  }
 
   function abrirPedido(p: PedidoResumen) {
     setSeleccionado(p.pedidoId);
@@ -1593,6 +1638,15 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
           </div>
           <button
             type="button"
+            onClick={() => setQueHacerAbierto(true)}
+            title="Facturas sin ingreso, diferencias con la OC y pedidos detenidos"
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-bold text-accent-foreground shadow-sm transition hover:brightness-110"
+          >
+            <span aria-hidden>✔</span>
+            Qué hacer hoy
+          </button>
+          <button
+            type="button"
             aria-expanded={filtrosAbiertos}
             onClick={() => setFiltrosAbiertos((v) => !v)}
             className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-semibold shadow-sm transition-colors hover:bg-muted ${
@@ -1630,6 +1684,14 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
           </button>
         </div>
       </div>
+
+      {queHacerAbierto && (
+        <DialogoQueHacer
+          pedidos={pedidos}
+          onAbrir={abrirDesdeQueHacer}
+          onCerrar={() => setQueHacerAbierto(false)}
+        />
+      )}
 
       {/* Filtros adicionales (plegables) */}
       {(filtrosAbiertos || nFiltrosExtra > 0) && (
@@ -3728,6 +3790,243 @@ type DetalleOCUI = {
 };
 
 /** Datos completos de una OC de Defontana: cabecera, líneas recibidas y documentos relacionados. */
+type PendienteHoy = {
+  clave: string;
+  tipo: "sinOC" | "diferencia" | "sinIngreso" | "sinRecepcion";
+  pedido: PedidoResumen;
+  oc: string;
+  detalle: string;
+};
+
+const TIPOS_PENDIENTE: Record<PendienteHoy["tipo"], { titulo: string; ayuda: string; borde: string }> = {
+  sinOC: {
+    titulo: "Entrega vencida y sin OC",
+    ayuda: "Hay artículos sin orden de compra y la fecha de entrega ya pasó.",
+    borde: "border-l-red-500",
+  },
+  diferencia: {
+    titulo: "Facturado distinto al total de la OC",
+    ayuda: "Revisar con contabilidad antes de pagar.",
+    borde: "border-l-amber-500",
+  },
+  sinIngreso: {
+    titulo: "Facturada, sin parte de entrada",
+    ayuda: "Ya llegó la factura pero falta ingresar el material (PE o PE_CD).",
+    borde: "border-l-sky-500",
+  },
+  sinRecepcion: {
+    titulo: "Aprobada hace días, sin recepción",
+    ayuda: "Sin factura ni ingreso: conviene preguntar al proveedor.",
+    borde: "border-l-slate-400",
+  },
+};
+
+/** Días desde los que una OC aprobada sin movimiento se considera detenida. */
+const DIAS_SIN_RECEPCION = 7;
+
+/**
+ * Bandeja «Qué hacer hoy»: recorre las OC de los pedidos abiertos en Defontana
+ * y junta lo que está esperando una acción. Solo lee; no cambia nada.
+ */
+function DialogoQueHacer({
+  pedidos,
+  onAbrir,
+  onCerrar,
+}: {
+  pedidos: PedidoResumen[];
+  onAbrir: (p: PedidoResumen) => void;
+  onCerrar: () => void;
+}) {
+  const caja = useRef<HTMLDivElement>(null);
+  const [docs, setDocs] = useState<Record<string, DocsOC>>({});
+  const [revisadas, setRevisadas] = useState(0);
+  const [error, setError] = useState(false);
+  const activos = useMemo(
+    () => pedidos.filter((p) => !["cerrado", "anulado"].includes(estadoDe(p))),
+    [pedidos]
+  );
+  const ocs = useMemo(
+    () =>
+      Array.from(
+        new Set(activos.flatMap((p) => p.items.filter((i) => !i.anulado).map((i) => i.ocAsociada)).filter(Boolean))
+      ),
+    [activos]
+  );
+
+  useEffect(() => {
+    let vigente = true;
+    caja.current?.focus();
+    (async () => {
+      for (let i = 0; i < ocs.length; i += 20) {
+        const tanda = ocs.slice(i, i + 20);
+        try {
+          const res = await fetch(`/api/pedidos/oc-proveedor?docs=1&ocs=${tanda.join(",")}`);
+          if (!res.ok) throw new Error();
+          const d = (await res.json()) as { docs?: Record<string, DocsOC> };
+          if (!vigente) return;
+          setDocs((prev) => ({ ...prev, ...d.docs }));
+        } catch {
+          if (vigente) setError(true);
+        }
+        if (vigente) setRevisadas(Math.min(ocs.length, i + 20));
+      }
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, [ocs]);
+
+  const terminado = revisadas >= ocs.length;
+  const pendientes = useMemo(() => {
+    const lista: PendienteHoy[] = [];
+    const hoy = soloFecha(new Date());
+    for (const p of activos) {
+      const vigentes = p.items.filter((i) => !i.anulado);
+      if (esAtrasado(p) && vigentes.some((i) => !i.ocAsociada && (i.cantidadRecibida ?? 0) < i.cantidad)) {
+        lista.push({
+          clave: `${p.pedidoId}|sinOC`,
+          tipo: "sinOC",
+          pedido: p,
+          oc: "",
+          detalle: `Entrega comprometida ${formatFechaEntrega(p.fechaEntrega)}`,
+        });
+      }
+      for (const oc of new Set(vigentes.map((i) => i.ocAsociada).filter(Boolean))) {
+        const d = docs[oc];
+        if (!d || d.estado === "Anulado") continue;
+        const dif = diferenciaFactura(d);
+        const ingresos = (d.inventario.PE ?? 0) + (d.inventario.PE_CD ?? 0);
+        const dias = d.fecha ? Math.floor((hoy - soloFecha(new Date(`${d.fecha}T00:00:00`))) / 86_400_000) : 0;
+        if (dif !== null) {
+          lista.push({
+            clave: `${p.pedidoId}|${oc}|dif`,
+            tipo: "diferencia",
+            pedido: p,
+            oc,
+            detalle: `Facturado ${clp(d.facturado)} de ${clp(d.ocTotal)} (${dif > 0 ? "de más" : "faltan"} ${clp(Math.abs(dif))})`,
+          });
+        }
+        if (d.facturas > 0 && ingresos === 0 && d.estado !== "Cerrado") {
+          lista.push({
+            clave: `${p.pedidoId}|${oc}|ing`,
+            tipo: "sinIngreso",
+            pedido: p,
+            oc,
+            detalle: `${d.facturas} factura${d.facturas > 1 ? "s" : ""} por ${clp(d.facturado)}`,
+          });
+        }
+        if (d.facturas === 0 && d.estado === "Aprobado" && d.recibidas === 0 && dias >= DIAS_SIN_RECEPCION) {
+          lista.push({
+            clave: `${p.pedidoId}|${oc}|rec`,
+            tipo: "sinRecepcion",
+            pedido: p,
+            oc,
+            detalle: `OC emitida hace ${dias} días`,
+          });
+        }
+      }
+    }
+    return lista;
+  }, [activos, docs]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-primary/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCerrar();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onCerrar();
+      }}
+    >
+      <div
+        ref={caja}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Qué hacer hoy"
+        className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">Qué hacer hoy</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Lo que está esperando una acción, según Defontana. Solo se lee: no se cambia nada.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCerrar}
+            aria-label="Cerrar"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+          >
+            ✕
+          </button>
+        </div>
+
+        {!terminado && (
+          <div className="mt-3" role="status">
+            <p className="text-xs text-muted-foreground">
+              Revisando OC en Defontana… {revisadas} de {ocs.length}
+            </p>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full bg-accent transition-all"
+                style={{ width: `${ocs.length ? (revisadas / ocs.length) * 100 : 0}%` }}
+              />
+            </div>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="mt-3 text-xs text-destructive">
+            Algunas OC no se pudieron consultar; la lista puede estar incompleta. Cierra y vuelve a abrir para reintentar.
+          </p>
+        )}
+
+        <div className="mt-4 space-y-5">
+          {(Object.keys(TIPOS_PENDIENTE) as PendienteHoy["tipo"][]).map((tipo) => {
+            const items = pendientes.filter((x) => x.tipo === tipo);
+            if (items.length === 0) return null;
+            const t = TIPOS_PENDIENTE[tipo];
+            return (
+              <section key={tipo}>
+                <h4 className="text-sm font-bold text-card-foreground">
+                  {t.titulo}{" "}
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">{items.length}</span>
+                </h4>
+                <p className="text-xs text-muted-foreground">{t.ayuda}</p>
+                <ul className="mt-2 space-y-1.5">
+                  {items.map((x) => (
+                    <li key={x.clave}>
+                      <button
+                        type="button"
+                        onClick={() => onAbrir(x.pedido)}
+                        className={`flex w-full flex-wrap items-center gap-x-4 gap-y-0.5 rounded-lg border border-border border-l-4 ${t.borde} bg-card px-3 py-2 text-left text-sm shadow-sm transition-colors hover:bg-muted`}
+                      >
+                        <b className="text-primary">{x.pedido.pedidoId}</b>
+                        {x.oc && <span className="font-semibold text-accent">OC {x.oc}</span>}
+                        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                          {x.pedido.solicitante} · {x.detalle}
+                        </span>
+                        <span className="text-xs font-semibold text-accent">Abrir →</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          {terminado && pendientes.length === 0 && !error && (
+            <p className="rounded-lg bg-success-surface px-4 py-6 text-center text-sm font-semibold text-success">
+              Todo al día: no hay OC ni pedidos esperando una acción.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }) {
   const [datos, setDatos] = useState<DetalleOCUI | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -5371,9 +5670,7 @@ function Detalle({
     return () => ctl.abort();
   }, [ocsClave, pedido.pedidoId]);
   // Cuántas facturas y partes de entrada tiene cada OC (avisos de la franja).
-  const [docsPorOC, setDocsPorOC] = useState<
-    Record<string, { facturas: number; notasCredito: number; inventario: Record<string, number> }>
-  >({});
+  const [docsPorOC, setDocsPorOC] = useState<Record<string, DocsOC>>({});
   useEffect(() => {
     if (!ocsClave) return;
     const ctl = new AbortController();
@@ -6386,6 +6683,18 @@ function Detalle({
                             </span>
                             {(d.inventario.PE ?? 0) > 0 && (
                               <span className={`${chip} ${si}`}>✓ {d.inventario.PE} PE</span>
+                            )}
+                            {d.facturas > 0 && d.ocTotal > 0 && (
+                              <span
+                                title="Total con IVA facturado contra el total con IVA de la OC"
+                                className={`${chip} ${
+                                  diferenciaFactura(d) === null
+                                    ? si
+                                    : "bg-amber-100 text-amber-900 ring-amber-600"
+                                }`}
+                              >
+                                {diferenciaFactura(d) === null ? "✓" : "⚠"} Facturado {clp(d.facturado)} de {clp(d.ocTotal)}
+                              </span>
                             )}
                             {d.notasCredito > 0 && (
                               <span className={`${chip} bg-white text-red-700 ring-red-500`}>
