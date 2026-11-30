@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { haySesion } from "@/lib/auth";
+import { avisarAlSolicitante } from "@/lib/avisos";
 import {
   articulosSheetId,
   batchWriteRanges,
@@ -64,8 +65,9 @@ export async function POST(request: Request) {
 
   try {
     const sheetId = articulosSheetId();
-    const col = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:A`);
+    const col = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:D`);
     const encontrados = new Set<string>();
+    const areaDe = new Map<string, string>();
     const data: { range: string; values: string[][] }[] = [
       // Encabezados de las dos columnas nuevas (idempotente).
       {
@@ -77,6 +79,7 @@ export async function POST(request: Request) {
       const id = (row[0] ?? "").trim();
       if (ids.has(id)) {
         encontrados.add(id);
+        if (!areaDe.has(id)) areaDe.set(id, (row[3] ?? "").trim());
         const fila = i + 2;
         data.push({
           range: `${PEDIDOS_SHEET}!X${fila}:Y${fila}`,
@@ -88,6 +91,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Pedido no encontrado." }, { status: 404 });
     }
     await batchWriteRanges(sheetId, data);
+    const texto =
+      estadoKey === "cerrado"
+        ? `Adquisiciones cerró tu pedido${motivo ? `. Motivo: ${motivo}` : "."}`
+        : estadoKey === "anulado"
+          ? `tu pedido fue anulado. Motivo: ${motivo}`
+          : "tu pedido fue reabierto y vuelve a estar en gestión.";
+    await Promise.all(
+      Array.from(encontrados).map((id) => avisarAlSolicitante(id, areaDe.get(id) ?? "", texto))
+    );
     return NextResponse.json({
       ok: true,
       lineas: data.length - 1,

@@ -1,3 +1,4 @@
+import { avisarAlSolicitante, listarNombres } from "@/lib/avisos";
 import { NextResponse } from "next/server";
 import { haySesion } from "@/lib/auth";
 import {
@@ -205,6 +206,7 @@ export async function POST(request: Request) {
       }
     }
 
+    let proveedorOC = "";
     if (numero !== null) {
       const otro = otroPedidoDeLaOC(rows, String(numero), pedidoId);
       if (otro) {
@@ -222,6 +224,7 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      proveedorOC = oc.proveedorNombre;
       if (!ESTADOS_OC_ASOCIABLES.includes(oc.estadoTexto)) {
         return NextResponse.json(
           {
@@ -260,6 +263,13 @@ export async function POST(request: Request) {
         values: [[numero === null ? "" : String(numero)]],
       })),
     ]);
+    if (numero !== null) {
+      await avisarAlSolicitante(
+        pedidoId,
+        str(delPedido[0][3]),
+        `ya hay orden de compra para tu pedido: OC ${numero}${proveedorOC ? ` (${proveedorOC})` : ""} por ${listarNombres(lineas.map(({ row }) => str(row[12])))}.`
+      );
+    }
     return NextResponse.json({ ok: true, oc: numero === null ? "" : String(numero), filas });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error desconocido";

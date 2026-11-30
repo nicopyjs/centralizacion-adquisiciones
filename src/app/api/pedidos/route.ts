@@ -10,6 +10,7 @@ import { ETIQUETAS_SHEET, leerEtiquetas } from "@/lib/etiquetas";
 import { getCategoriasConArticulos } from "@/lib/articulos";
 import { CATEGORIAS_MATERIALES_MENORES } from "@/lib/materiales-menores";
 import { agregarMensaje, db, normArea } from "@/lib/chat";
+import { avisarAlSolicitante } from "@/lib/avisos";
 import { getGoogleEmail, kCorreoPedido } from "@/lib/google-oauth";
 import { areasParaEnviar } from "@/lib/usuarios";
 import { getSolicitantes } from "@/lib/solicitantes";
@@ -814,7 +815,49 @@ export async function PUT(request: Request) {
       resultados.push({ fila, fechaRecepcionBodega, fechaEntregaSolicitante });
     }
 
+    // ¿Algún pedido quedó completo con este guardado? Se avisa solo en el paso
+    // de «no completo» a «completo», no cada vez que se guarda una línea.
+    const nuevasRecibidas = new Map<number, number>();
+    for (const l of lineas) {
+      if (l.cantidadRecibida === undefined || l.cantidadRecibida === null || l.cantidadRecibida === "") continue;
+      nuevasRecibidas.set(Number(l.fila), Number(l.cantidadRecibida));
+    }
+    const completados: { folio: string; area: string }[] = [];
+    if (nuevasRecibidas.size > 0) {
+      try {
+        const filas = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:Z`);
+        const folios = new Set(
+          Array.from(nuevasRecibidas.keys()).map((f) => str(filas[f - 2]?.[0])).filter(Boolean)
+        );
+        for (const folio of folios) {
+          const lineasPedido = filas
+            .map((r, i) => ({ r, fila: i + 2 }))
+            .filter(({ r }) => str(r[0]) === folio && str(r[25]) === "");
+          if (lineasPedido.length === 0) continue;
+          if (["cerrado", "anulado"].includes(str(lineasPedido[0].r[23]).toLowerCase())) continue;
+          const llego = (recibida: number, pedida: number) => pedida > 0 && recibida >= pedida;
+          const antes = lineasPedido.every(({ r }) => llego(Number(r[16]) || 0, Number(r[14]) || 0));
+          const despues = lineasPedido.every(({ r, fila }) =>
+            llego(nuevasRecibidas.get(fila) ?? (Number(r[16]) || 0), Number(r[14]) || 0)
+          );
+          if (!antes && despues) completados.push({ folio, area: str(lineasPedido[0].r[3]) });
+        }
+      } catch {
+        // sin aviso: el guardado de las cantidades no depende de esto
+      }
+    }
+
     await batchWriteRanges(sheetId, data);
+    await Promise.all(
+      completados.map(({ folio, area }) =>
+        avisarAlSolicitante(
+          folio,
+          area,
+          "¡tu pedido llegó completo! Ya está en bodega de Adquisiciones.",
+          { clave: `completo:${folio}`, ttlSegundos: 6 * 3600 }
+        )
+      )
+    );
     return NextResponse.json({ ok: true, resultados });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error desconocido";
