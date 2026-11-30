@@ -127,6 +127,30 @@ function formatFecha(iso: string): string {
 }
 
 /** Folios largos autogenerados (PED-1792003781685) se acortan a sus últimos 6 dígitos. */
+/**
+ * Color de la franja de la OC según su estado en Defontana: verde = recibida
+ * por completo, naranja = en parte, azul = aprobada (por recibir), amarillo =
+ * ingresada (falta aprobarla), gris = cerrada, rojo = anulada.
+ */
+function colorEstadoOC(estado?: string): string {
+  switch (estado) {
+    case "Completamente Recepcionado":
+      return "border-success/40 bg-success-surface";
+    case "Parcialmente Recepcionado":
+      return "border-warning/40 bg-warning-surface";
+    case "Aprobado":
+      return "border-accent/40 bg-accent/10";
+    case "Ingresado":
+      return "border-yellow-400/60 bg-yellow-50";
+    case "Cerrado":
+      return "border-border bg-muted";
+    case "Anulado":
+      return "border-destructive/40 bg-destructive/10";
+    default:
+      return "border-border/60 bg-card/60";
+  }
+}
+
 function folioCorto(id: string): string {
   const m = /^PED-(\d{9,})$/.exec(id.trim());
   return m ? `PED-…${m[1].slice(-6)}` : id;
@@ -6254,7 +6278,9 @@ function Detalle({
                   className={`border-b border-border/70 last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
-                    <p className="flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md border border-border/60 bg-card/60 px-3 py-1 text-xs uppercase tracking-wide text-muted-foreground">
+                    <p
+                      className={`flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md border px-3 py-1 text-xs uppercase tracking-wide text-muted-foreground ${colorEstadoOC(infoOC?.estado)}`}
+                    >
                       <span>
                         Proveedor:{" "}
                         <span className={dato}>
