@@ -127,6 +127,31 @@ function formatFecha(iso: string): string {
 }
 
 /** Folios largos autogenerados (PED-1792003781685) se acortan a sus últimos 6 dígitos. */
+/**
+ * Color de la franja de la OC según su estado en Defontana: verde = recibida
+ * por completo, naranja = en parte, azul = aprobada (por recibir), amarillo =
+ * ingresada (falta aprobarla), gris = cerrada, rojo = anulada.
+ */
+function colorEstadoOC(estado?: string): string {
+  switch (estado) {
+    // Relleno sólido y borde grueso oscuro: resalta sobre el fondo de la fila.
+    case "Completamente Recepcionado":
+      return "border-2 border-[#15803d] bg-[#4ade80]";
+    case "Parcialmente Recepcionado":
+      return "border-2 border-[#c2410c] bg-[#fdba74]";
+    case "Aprobado":
+      return "border-2 border-[#1d4ed8] bg-[#93c5fd]";
+    case "Ingresado":
+      return "border-2 border-[#a16207] bg-[#fde047]";
+    case "Cerrado":
+      return "border-2 border-[#52525b] bg-[#d4d4d8]";
+    case "Anulado":
+      return "border-2 border-[#b91c1c] bg-[#fca5a5]";
+    default:
+      return "border border-border/60 bg-card/60";
+  }
+}
+
 function folioCorto(id: string): string {
   const m = /^PED-(\d{9,})$/.exec(id.trim());
   return m ? `PED-…${m[1].slice(-6)}` : id;
@@ -5922,16 +5947,16 @@ function Detalle({
                   : sucia
                     ? "bg-accent/5"
                     : estadoLinea(it) === "completo"
-                      ? "bg-[#e6f7ee]"
+                      ? "bg-[#a6e4c3]"
                       : estadoLinea(it) === "parcial"
-                        ? "bg-[#fff1e0]"
+                        ? "bg-[#fcd7a8]"
                         : "";
               const infoOC = it.ocAsociada ? ocInfos[it.ocAsociada] : undefined;
               const dato = "font-semibold text-card-foreground";
               return (
                 <Fragment key={it.fila}>
                 <tr
-                  className={`align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 ${it.ocAsociada ? "lg:border-b-0" : "border-b border-border/70"} ${fondoFila}`}
+                  className={`align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 ${it.ocAsociada ? "lg:border-b-0" : "border-b-2 border-slate-400"} ${fondoFila}`}
                 >
                   <td className="py-2 pl-4 pr-1.5 pt-3 max-lg:absolute max-lg:right-3 max-lg:top-3 max-lg:p-0">
                     <input
@@ -6251,10 +6276,12 @@ function Detalle({
                 </tr>
                 {it.ocAsociada && (
                 <tr
-                  className={`border-b border-border/70 last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
+                  className={`border-b-2 border-slate-400 last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
-                    <p className="flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md border border-border/60 bg-card/60 px-3 py-1 text-xs uppercase tracking-wide text-muted-foreground">
+                    <p
+                      className={`flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md px-3 py-1 text-xs uppercase tracking-wide text-slate-800 ${colorEstadoOC(infoOC?.estado)}`}
+                    >
                       <span>
                         Proveedor:{" "}
                         <span className={dato}>
