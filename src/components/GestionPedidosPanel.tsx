@@ -3091,6 +3091,16 @@ function DialogoConsumo({
               .
             </p>
           ) : (
+            <>
+            {conEntradaDirecta && (
+              <div className="mt-1 flex items-center gap-3 px-3 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                <span className="w-4" />
+                <span className="min-w-0 flex-1">Artículo</span>
+                <span className="w-20 text-right">Cantidad</span>
+                <span className="w-28 text-right">Precio unitario</span>
+                <span className="w-28 text-right">Total</span>
+              </div>
+            )}
             <ul className="mt-1 divide-y divide-border rounded-lg border border-border">
               {elegibles.map((i) => {
                 const lOC =
@@ -3166,7 +3176,7 @@ function DialogoConsumo({
                       className="h-9 w-20 rounded-lg border border-border bg-card px-2 text-right text-sm outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
                     />
                     {conEntradaDirecta && (
-                      <div className="w-24 shrink-0">
+                      <div className="w-28 shrink-0">
                         <input
                           type="number"
                           min={0}
@@ -3176,16 +3186,37 @@ function DialogoConsumo({
                           onChange={(e) =>
                             setCostoEditada((prev) => ({ ...prev, [i.fila]: e.target.value }))
                           }
-                          placeholder="Costo c/u"
-                          aria-label={`Costo unitario de ${i.nombre}`}
+                          placeholder="Precio unit."
+                          aria-label={`Precio unitario de ${i.nombre}`}
                           className="h-9 w-full rounded-lg border border-border bg-card px-2 text-right text-sm outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
                         />
                       </div>
+                    )}
+                    {conEntradaDirecta && (
+                      <span className="w-28 shrink-0 text-right text-sm font-bold tabular-nums text-card-foreground">
+                        {marcada(i.fila) && Number(costo(i)) > 0
+                          ? clp(Number(cant(i) || 0) * Number(costo(i)))
+                          : "—"}
+                      </span>
                     )}
                   </li>
                 );
               })}
             </ul>
+            {conEntradaDirecta && (
+              <p className="mt-2 text-right text-sm text-card-foreground">
+                Total del ingreso:{" "}
+                <b className="tabular-nums">
+                  {clp(
+                    seleccion.reduce(
+                      (a, i) => a + Number(cant(i) || 0) * (Number(costo(i)) || 0),
+                      0
+                    )
+                  )}
+                </b>
+              </p>
+            )}
+            </>
           )}
         </div>
 
