@@ -21,7 +21,7 @@
 const MARCA_REC = /REC-\d+(?:\/PE-[\d+]+)? \(([\d.]+) ·/g;
 const MARCA_CI = /CI-\d+ \(([\d.]+) ·/g;
 const CUALQUIER_CI = /CI-\d+/g;
-const MARCA_PECD = /PECD-\d+(?:\/OC-\d+)? \(([\d.]+) ·/g;
+const MARCA_PECD = /PECD-\d+(?:\/OC-\d+)?(?:\/FC-\d+)? \(([\d.]+) ·/g;
 
 /** Unidades de la línea ya recepcionadas en la OC desde esta app. */
 export function yaRecepcionado(marca: string): number {
