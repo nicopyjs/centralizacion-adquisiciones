@@ -3129,6 +3129,20 @@ function DialogoConsumo({
                       </p>
                       <p className="text-[11px] text-muted-foreground">
                         {i.codigo} · recibido {i.cantidadRecibida} {i.unidad}
+                        {(() => {
+                          // Lo que ya se hizo antes en partes (marcas de la planilla).
+                          const ya =
+                            accion === "ci"
+                              ? yaConsumido(i.consumoInterno)
+                              : yaRecepcionado(i.consumoInterno);
+                          if (!(ya > 0) || !Number.isFinite(ya)) return null;
+                          return (
+                            <span className="font-semibold text-card-foreground">
+                              {" · "}ya {accion === "ci" ? "consumido" : "ingresado"} {ya}
+                              {" · "}por {accion === "ci" ? "consumir" : "ingresar"} {tope(i)}
+                            </span>
+                          );
+                        })()}
                         {conRecepcionOC && lOC && (
                           <span className="font-semibold text-card-foreground">
                             {" · "}en la OC quedan {lOC.pedida - lOC.recibida} por recibir
