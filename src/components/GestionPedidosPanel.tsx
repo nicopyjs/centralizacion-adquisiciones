@@ -5946,9 +5946,9 @@ function Detalle({
                   : sucia
                     ? "bg-accent/5"
                     : estadoLinea(it) === "completo"
-                      ? "bg-[#e6f7ee]"
+                      ? "bg-[#a6e4c3]"
                       : estadoLinea(it) === "parcial"
-                        ? "bg-[#fff1e0]"
+                        ? "bg-[#fcd7a8]"
                         : "";
               const infoOC = it.ocAsociada ? ocInfos[it.ocAsociada] : undefined;
               const dato = "font-semibold text-card-foreground";
