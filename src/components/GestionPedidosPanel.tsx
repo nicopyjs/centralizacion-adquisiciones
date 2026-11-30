@@ -894,6 +894,52 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidos, pasaBase, estadosSel, alertasSel, seleccionado, orden]);
 
+  /**
+   * Descarga la lista filtrada (un renglón por artículo) como CSV con «;» y BOM:
+   * Excel en español lo abre directo, con tildes y columnas separadas.
+   */
+  function exportarExcel() {
+    const celda = (v: string | number) => {
+      const t = String(v ?? "").replace(/\r?\n/g, " ");
+      return /[;"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const cab = [
+      "Pedido", "Fecha pedido", "Solicitante", "Área", "Centro de negocio", "Estado pedido",
+      "Urgente", "Entrega comprometida", "Artículo", "Código", "Pedido (unid.)", "Recibido (unid.)",
+      "Estado artículo", "OC", "Proveedor OC", "Estado OC",
+    ];
+    const filas: (string | number)[][] = [];
+    for (const p of pedidosFiltrados) {
+      for (const it of p.items) {
+        filas.push([
+          p.pedidoId,
+          p.fecha.slice(0, 10),
+          p.solicitante,
+          p.area,
+          p.centroNegocio,
+          ESTADOS[estadoDe(p)].label,
+          p.urgente ? "Sí" : "No",
+          formatFechaEntrega(p.fechaEntrega),
+          it.nombre,
+          it.codigo,
+          it.cantidad,
+          it.cantidadRecibida ?? "",
+          it.anulado ? "Anulado" : ESTADOS[estadoLinea(it)].label,
+          it.ocAsociada,
+          it.ocAsociada ? (provPorOC[it.ocAsociada] ?? "") : "",
+          it.ocAsociada ? (estadoPorOC[it.ocAsociada]?.estado ?? "") : "",
+        ]);
+      }
+    }
+    const csv = "\uFEFF" + [cab, ...filas].map((f) => f.map(celda).join(";")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pedidos_${hoyYMD()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   // Pedido abierto: el elegido si sigue en la lista; si no, el primero de ella.
   const idActual = pedidosFiltrados.some((p) => p.pedidoId === seleccionado)
     ? seleccionado
@@ -1662,6 +1708,16 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
                 {nFiltrosExtra}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={exportarExcel}
+            disabled={pedidosFiltrados.length === 0}
+            title={`Descarga los ${pedidosFiltrados.length} pedidos de la lista actual (con sus artículos) para abrirlos en Excel`}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted disabled:opacity-50"
+          >
+            <span aria-hidden>⬇</span>
+            <span className="hidden 2xl:inline">Excel</span>
           </button>
           <button
             type="button"
@@ -3777,6 +3833,8 @@ type DetalleOCUI = {
     bodega: string;
     anio: string;
     comprobante: string;
+    fecha: string;
+    monto: number | null;
   }[];
   documentos: {
     tipo: string;
@@ -4189,8 +4247,9 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                         <th className="px-3 py-2">Recepción</th>
                         <th className="px-3 py-2">Documento de inventario</th>
                         <th className="px-3 py-2">N°</th>
+                        <th className="px-3 py-2">Fecha</th>
                         <th className="px-3 py-2">Bodega</th>
-                        <th className="px-3 py-2">Año</th>
+                        <th className="px-3 py-2 text-right">Monto</th>
                         <th className="px-3 py-2">Comprobante</th>
                       </tr>
                     </thead>
@@ -4205,8 +4264,11 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                             )}
                           </td>
                           <td className="px-3 py-2 font-semibold tabular-nums">{r.numero || "—"}</td>
+                          <td className="px-3 py-2 tabular-nums">{r.fecha ? fecha(r.fecha) : "—"}</td>
                           <td className="px-3 py-2">{r.bodega || "—"}</td>
-                          <td className="px-3 py-2 tabular-nums">{r.anio || "—"}</td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                            {r.monto !== null && r.monto > 0 ? clp(r.monto) : "—"}
+                          </td>
                           <td className="px-3 py-2 text-muted-foreground">{r.comprobante || "—"}</td>
                         </tr>
                       ))}

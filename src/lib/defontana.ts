@@ -707,6 +707,10 @@ export type DetalleOC = {
     bodega: string;
     anio: string;
     comprobante: string;
+    /** "YYYY-MM-DD" del documento de inventario ("" si no se pudo leer). */
+    fecha: string;
+    /** Suma de cantidad × precio de sus líneas; null si no se pudo leer. */
+    monto: number | null;
   }[];
   /** Facturas y notas de crédito ligadas a la OC (Purchase/GetPurchaseDocumentsByOrder). */
   documentos: {
@@ -851,7 +855,34 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
         bodega: x.storageID ?? "",
         anio: x.fiscalYear ?? "",
         comprobante: x.voucherType ? `${x.voucherType} ${x.voucherNumber ?? ""}`.trim() : "",
+        fecha: "",
+        monto: null as number | null,
       }))
+    );
+    // La lista de recepciones no trae fecha ni monto: salen de Inventory/GetDocument
+    // (date y details[].count × price, verificado en replapi con PE_CD 273 y PE 2053).
+    await Promise.all(
+      recepciones.slice(0, 12).map(async (r) => {
+        if (!r.tipo || !r.numero || !r.anio) return;
+        try {
+          const g = await llamar<{
+            stockLoadOutputData?: {
+              date?: string;
+              details?: { count?: number; price?: number }[];
+            } | null;
+          }>(
+            `/api/Inventory/GetDocument?DocumentTypeId=${encodeURIComponent(r.tipo)}&Folio=${encodeURIComponent(r.numero)}&FiscalYear=${encodeURIComponent(r.anio)}`
+          );
+          const s = g.stockLoadOutputData;
+          if (!s) return;
+          r.fecha = (s.date ?? "").slice(0, 10);
+          r.monto = Math.round(
+            (s.details ?? []).reduce((a, d) => a + (Number(d.count) || 0) * (Number(d.price) || 0), 0)
+          );
+        } catch {
+          // sin fecha ni monto: se muestra el resto
+        }
+      })
     );
   } catch {
     // sin recepciones
