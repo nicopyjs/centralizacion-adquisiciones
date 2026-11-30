@@ -3695,6 +3695,8 @@ type DetalleOCUI = {
   centro: string;
   comentario: string;
   neto: number;
+  iva: number;
+  total: number;
   lineas: {
     linea: number;
     codigo: string;
@@ -3803,7 +3805,6 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                   ["RUT", datos.rut || "—"],
                   ["Fecha de emisión", fecha(datos.fecha)],
                   ["Centro de negocio", datos.centro || "—"],
-                  ["Neto", datos.neto ? clp(datos.neto) : "—"],
                   ["Recepcionado", `${totalRecibido} de ${totalPedido} unid.`],
                 ] as const
               ).map(([k, v]) => (
@@ -3812,6 +3813,20 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                   <dd className="font-semibold">{v}</dd>
                 </div>
               ))}
+              <div className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 sm:col-span-2">
+                <div>
+                  <dt className={labelClass}>Neto</dt>
+                  <dd className="font-semibold tabular-nums">{clp(datos.neto)}</dd>
+                </div>
+                <div>
+                  <dt className={labelClass}>IVA</dt>
+                  <dd className="font-semibold tabular-nums text-muted-foreground">{clp(datos.iva)}</dd>
+                </div>
+                <div>
+                  <dt className={labelClass}>Total OC</dt>
+                  <dd className="text-lg font-bold tabular-nums">{clp(datos.total)}</dd>
+                </div>
+              </div>
               {datos.comentario && (
                 <div className="sm:col-span-2">
                   <dt className={labelClass}>Comentario</dt>
