@@ -134,20 +134,21 @@ function formatFecha(iso: string): string {
  */
 function colorEstadoOC(estado?: string): string {
   switch (estado) {
+    // Relleno sólido y borde grueso oscuro: resalta sobre el fondo de la fila.
     case "Completamente Recepcionado":
-      return "border-success/40 bg-success-surface";
+      return "border-2 border-[#15803d] bg-[#4ade80]";
     case "Parcialmente Recepcionado":
-      return "border-warning/40 bg-warning-surface";
+      return "border-2 border-[#c2410c] bg-[#fdba74]";
     case "Aprobado":
-      return "border-accent/40 bg-accent/10";
+      return "border-2 border-[#1d4ed8] bg-[#93c5fd]";
     case "Ingresado":
-      return "border-yellow-400/60 bg-yellow-50";
+      return "border-2 border-[#a16207] bg-[#fde047]";
     case "Cerrado":
-      return "border-border bg-muted";
+      return "border-2 border-[#52525b] bg-[#d4d4d8]";
     case "Anulado":
-      return "border-destructive/40 bg-destructive/10";
+      return "border-2 border-[#b91c1c] bg-[#fca5a5]";
     default:
-      return "border-border/60 bg-card/60";
+      return "border border-border/60 bg-card/60";
   }
 }
 
@@ -6279,7 +6280,7 @@ function Detalle({
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
                     <p
-                      className={`flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md border px-3 py-1 text-xs uppercase tracking-wide text-muted-foreground ${colorEstadoOC(infoOC?.estado)}`}
+                      className={`flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md px-3 py-1 text-xs uppercase tracking-wide text-slate-800 ${colorEstadoOC(infoOC?.estado)}`}
                     >
                       <span>
                         Proveedor:{" "}
