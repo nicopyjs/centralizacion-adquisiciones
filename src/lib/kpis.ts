@@ -25,6 +25,8 @@ export type PedidoKpi = {
     fechaEntregaSolicitante: string;
     /** Artículo anulado: no cuenta en cantidades, estado ni fechas. */
     anulado?: boolean;
+    /** N° de OC de Defontana asociada ("" = sin OC). */
+    ocAsociada?: string;
   }[];
 };
 
@@ -306,4 +308,70 @@ export function motivosAnulacion(ds: Derivado[], top = 5): { motivo: string; n: 
     c.set(m, (c.get(m) ?? 0) + 1);
   }
   return [...c.entries()].map(([motivo, n]) => ({ motivo, n })).sort((a, b) => b.n - a.n).slice(0, top);
+}
+
+/** Lo que se sabe de cada OC (de Defontana): proveedor y fecha de emisión. */
+export type InfoOcKpi = { proveedor: string; fecha: string };
+
+export type EtapaCiclo = { mediana: number | null; p90: number | null; n: number };
+
+export type Ciclo = {
+  /** Del pedido a la emisión de su OC (pedidos con todas las líneas en OC). */
+  pedidoAOC: EtapaCiclo;
+  /** De la emisión de la OC a la llegada a bodega (por línea recibida). */
+  ocABodega: EtapaCiclo;
+  /** De la llegada a bodega a la entrega al solicitante. */
+  bodegaAEntrega: EtapaCiclo;
+  /** OC → bodega por proveedor, de más lento a más rápido. */
+  porProveedor: { proveedor: string; n: number; mediana: number | null; p90: number | null }[];
+};
+
+function etapa(v: number[]): EtapaCiclo {
+  return { mediana: mediana(v), p90: percentil(v, 0.9), n: v.length };
+}
+
+/**
+ * Cuánto tarda cada paso de la compra: pedido → OC → bodega → solicitante.
+ * Solo cuentan los pasos con ambas fechas conocidas y en orden (sin días negativos,
+ * que serían fechas mal digitadas). Las fechas de OC salen de Defontana.
+ */
+export function ciclo(ds: Derivado[], ocs: Record<string, InfoOcKpi>): Ciclo {
+  const pedidoAOC: number[] = [];
+  const ocABodega: number[] = [];
+  const bodegaAEntrega: number[] = [];
+  const porProv = new Map<string, number[]>();
+  for (const d of ds) {
+    if (d.estado === "anulado") continue;
+    const items = d.p.items;
+    const fechasOC = items.map((i) => (i.ocAsociada ? parseYMD(ocs[i.ocAsociada]?.fecha ?? "") : null));
+    if (items.length > 0 && fechasOC.every((f): f is Date => f !== null)) {
+      const ultima = Math.max(...fechasOC.map((f) => dia(f)));
+      const dias = Math.round((ultima - dia(d.creado)) / DIA);
+      if (dias >= 0) pedidoAOC.push(dias);
+    }
+    items.forEach((i, k) => {
+      const f = fechasOC[k];
+      const llegada = parseYMD(i.fechaRecepcionBodega);
+      if (!f || !llegada || !i.ocAsociada) return;
+      const dias = Math.round((dia(llegada) - dia(f)) / DIA);
+      if (dias < 0) return;
+      ocABodega.push(dias);
+      const prov = ocs[i.ocAsociada]?.proveedor || "—";
+      porProv.set(prov, [...(porProv.get(prov) ?? []), dias]);
+    });
+    const bodega = fechaTardia(items.map((i) => i.fechaRecepcionBodega));
+    const entrega = fechaTardia(items.map((i) => i.fechaEntregaSolicitante));
+    if (bodega && entrega) {
+      const dias = Math.round((dia(entrega) - dia(bodega)) / DIA);
+      if (dias >= 0) bodegaAEntrega.push(dias);
+    }
+  }
+  return {
+    pedidoAOC: etapa(pedidoAOC),
+    ocABodega: etapa(ocABodega),
+    bodegaAEntrega: etapa(bodegaAEntrega),
+    porProveedor: [...porProv.entries()]
+      .map(([proveedor, v]) => ({ proveedor, ...etapa(v) }))
+      .sort((a, b) => (b.mediana ?? 0) - (a.mediana ?? 0)),
+  };
 }

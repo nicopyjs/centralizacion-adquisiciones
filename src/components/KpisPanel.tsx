@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   backlog,
+  ciclo,
   derivarTodos,
   enPeriodo,
   metricas,
@@ -13,6 +14,7 @@ import {
   serieMensual,
   type Derivado,
   type FilaRanking,
+  type InfoOcKpi,
   type PedidoKpi,
   type Periodo,
 } from "@/lib/kpis";
@@ -527,6 +529,52 @@ export default function KpisPanel() {
     [delArea, previoPer, primerPedido]
   );
 
+  // Proveedor y fecha de cada OC de los pedidos del período, leídos de Defontana
+  // (en tandas). Si no se pueden leer, la sección «Ciclo de compra» no se muestra.
+  const [ocs, setOcs] = useState<Record<string, InfoOcKpi>>({});
+  const [ocsFalla, setOcsFalla] = useState(false);
+  const ocsDelPeriodo = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          actual.flatMap((d) => d.p.items.map((i) => i.ocAsociada ?? "")).filter((o) => /^\d+$/.test(o))
+        )
+      ),
+    [actual]
+  );
+  useEffect(() => {
+    const faltan = ocsDelPeriodo.filter((o) => !(o in ocs));
+    if (faltan.length === 0) return;
+    let vigente = true;
+    (async () => {
+      for (let i = 0; i < faltan.length; i += 40) {
+        const tanda = faltan.slice(i, i + 40);
+        try {
+          const res = await fetch(`/api/pedidos/oc-proveedor?ocs=${tanda.join(",")}`);
+          if (!res.ok) throw new Error();
+          const d = (await res.json()) as {
+            proveedores?: Record<string, string>;
+            fechas?: Record<string, string>;
+          };
+          if (!vigente) return;
+          const lote: Record<string, InfoOcKpi> = {};
+          // Las que Defontana no devolvió quedan vacías para no reintentarlas.
+          for (const o of tanda) lote[o] = { proveedor: d.proveedores?.[o] ?? "", fecha: d.fechas?.[o] ?? "" };
+          setOcs((prev) => ({ ...prev, ...lote }));
+        } catch {
+          if (vigente) setOcsFalla(true);
+          return;
+        }
+      }
+    })();
+    return () => {
+      vigente = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ocsDelPeriodo]);
+  const cargandoOcs = ocsDelPeriodo.some((o) => !(o in ocs));
+  const cic = useMemo(() => ciclo(actual, ocs), [actual, ocs]);
+
   const m = useMemo(() => metricas(actual), [actual]);
   const mp = useMemo(() => (previo ? metricas(previo) : null), [previo]);
   const bk = useMemo(() => backlog(delArea), [delArea]);
@@ -694,6 +742,68 @@ export default function KpisPanel() {
           }
         />
       </div>
+
+      {!ocsFalla && (
+        <Seccion
+          titulo="Ciclo de compra"
+          nota={
+            cargandoOcs
+              ? "Leyendo las fechas de las OC en Defontana…"
+              : "Cuánto tarda cada paso: pedido → OC → bodega → solicitante (mediana)."
+          }
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Tile
+              titulo="Pedido → OC"
+              valor={dias(cic.pedidoAOC.mediana)}
+              sub={`el 90% se resuelve en ${dias(cic.pedidoAOC.p90)} o menos`}
+              n={cic.pedidoAOC.n}
+              ayuda="Días desde que se registra el pedido hasta la emisión de su OC. Solo pedidos con todas sus líneas ya en una OC."
+            />
+            <Tile
+              titulo="OC → bodega"
+              valor={dias(cic.ocABodega.mediana)}
+              sub={`el 90% llega en ${dias(cic.ocABodega.p90)} o menos`}
+              n={cic.ocABodega.n}
+              ayuda="Días desde la emisión de la OC hasta que la línea llega a bodega (por artículo recibido)."
+            />
+            <Tile
+              titulo="Bodega → solicitante"
+              valor={dias(cic.bodegaAEntrega.mediana)}
+              sub={`el 90% se entrega en ${dias(cic.bodegaAEntrega.p90)} o menos`}
+              n={cic.bodegaAEntrega.n}
+              ayuda="Días desde que llega el pedido a bodega hasta que se entrega al solicitante."
+            />
+          </div>
+          {cic.porProveedor.length > 0 && (
+            <div className="mt-4 overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <caption className="bg-muted/60 px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  Proveedores: días de la OC a bodega (de más lento a más rápido)
+                </caption>
+                <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-1.5">Proveedor</th>
+                    <th className="px-3 py-1.5 text-right">Artículos</th>
+                    <th className="px-3 py-1.5 text-right">Mediana</th>
+                    <th className="px-3 py-1.5 text-right">90% en</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {cic.porProveedor.slice(0, 10).map((p) => (
+                    <tr key={p.proveedor}>
+                      <td className="px-3 py-1.5 font-medium">{p.proveedor}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{p.n}</td>
+                      <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{dias(p.mediana)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{dias(p.p90)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Seccion>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Estado actual */}
