@@ -5,6 +5,10 @@ import { agregarMensaje, db, normArea } from "@/lib/chat";
  * (nada sale por correo): el hilo queda como historial y el solicitante ve el
  * contador de no leídos de su área.
  *
+ * Idea pendiente: mandar también estos avisos a la cadena de correo del pedido
+ * (el hilo de «Reportar por correo»), para que lleguen aunque el solicitante no
+ * abra el chat. Hoy solo van al chat; el punto de enganche es esta función.
+ *
  * Nunca lanza: un aviso es secundario y no debe tumbar el cambio que lo causó.
  * Con `dedupe` el mismo aviso no se repite mientras viva la clave (doble clic,
  * dos guardados seguidos).
