@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { haySesion } from "@/lib/auth";
-import { recepcionOC } from "@/lib/defontana";
+import { recepcionOC, resumenDocsOC, type ResumenDocsOC } from "@/lib/defontana";
 
 // El proveedor de una OC no cambia, pero su estado sí (se aprueba, se recibe):
 // se recuerda mientras viva la instancia, y el estado solo unos minutos.
 const cache = new Map<string, { proveedor: string; estado: string; ts: number }>();
 const VIGENCIA_MS = 5 * 60_000;
+const cacheDocs = new Map<string, { docs: ResumenDocsOC; ts: number }>();
 
 /**
  * Proveedor de cada OC de Defontana. Alimenta los filtros «Proveedor» y «N° de
@@ -27,6 +28,29 @@ export async function GET(request: Request) {
         .filter((s) => /^\d{1,8}$/.test(s))
     )
   ).slice(0, 60);
+
+  // ?docs=1: solo cuántas facturas y partes de entrada tiene cada OC.
+  if (new URL(request.url).searchParams.get("docs") === "1") {
+    const docs: Record<string, ResumenDocsOC> = {};
+    const faltan = numeros.filter((n) => {
+      const hit = cacheDocs.get(n);
+      if (hit && Date.now() - hit.ts < VIGENCIA_MS) {
+        docs[n] = hit.docs;
+        return false;
+      }
+      return true;
+    });
+    for (let i = 0; i < faltan.length; i += 5) {
+      await Promise.all(
+        faltan.slice(i, i + 5).map(async (n) => {
+          const { completo, ...r } = await resumenDocsOC(Number(n));
+          docs[n] = r;
+          if (completo) cacheDocs.set(n, { docs: r, ts: Date.now() });
+        })
+      );
+    }
+    return NextResponse.json({ docs });
+  }
 
   const proveedores: Record<string, string> = {};
   const estados: Record<string, string> = {};
