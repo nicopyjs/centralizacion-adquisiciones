@@ -1204,3 +1204,51 @@ export async function crearArticulo(input: {
   }
   throw new Error(`No se encontró un código libre para el prefijo ${prefijo}.`);
 }
+
+export type ResumenDocsOC = {
+  facturas: number;
+  notasCredito: number;
+  /** Partes de entrada por tipo de documento de inventario (PE, PE_CD, CI). */
+  inventario: Record<string, number>;
+};
+
+/**
+ * Cuántos documentos tiene una OC, sin traer el detalle de cada uno (para los
+ * avisos de la franja de la OC). Cada consulta falla por separado: si una cae,
+ * esa parte queda en cero y no se cachea como definitiva.
+ */
+export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { completo: boolean }> {
+  const res: ResumenDocsOC = { facturas: 0, notasCredito: 0, inventario: {} };
+  let completo = true;
+  await Promise.all([
+    (async () => {
+      try {
+        const d = await llamar<{ documents?: { documentType?: string }[] }>(
+          `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`
+        );
+        for (const x of d.documents ?? []) {
+          if (/^NC|nota de cr/i.test(x.documentType ?? "")) res.notasCredito++;
+          else res.facturas++;
+        }
+      } catch {
+        completo = false;
+      }
+    })(),
+    (async () => {
+      try {
+        const d = await llamar<{
+          receptionDocumentList?: { inventoryDocumentList?: { docTypeInv?: string }[] }[];
+        }>(`/api/PurchaseOrder/GetReceptionDocuments?Number=${numero}`);
+        for (const rc of d.receptionDocumentList ?? []) {
+          for (const x of rc.inventoryDocumentList ?? []) {
+            const t = x.docTypeInv ?? "";
+            if (t) res.inventario[t] = (res.inventario[t] ?? 0) + 1;
+          }
+        }
+      } catch {
+        completo = false;
+      }
+    })(),
+  ]);
+  return { ...res, completo };
+}

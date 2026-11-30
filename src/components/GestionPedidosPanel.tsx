@@ -5355,6 +5355,21 @@ function Detalle({
       .catch(() => {});
     return () => ctl.abort();
   }, [ocsClave, pedido.pedidoId]);
+  // Cuántas facturas y partes de entrada tiene cada OC (avisos de la franja).
+  const [docsPorOC, setDocsPorOC] = useState<
+    Record<string, { facturas: number; notasCredito: number; inventario: Record<string, number> }>
+  >({});
+  useEffect(() => {
+    if (!ocsClave) return;
+    const ctl = new AbortController();
+    fetch(`/api/pedidos/oc-proveedor?docs=1&ocs=${ocsClave}`, { signal: ctl.signal })
+      .then(async (r) => {
+        const d = await r.json();
+        if (r.ok && d.docs) setDocsPorOC(d.docs);
+      })
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [ocsClave]);
   // Datos comunes a todo el pedido: se escriben una vez y se copian a cada artículo.
   const [todosPersona, setTodosPersona] = useState("");
   const [aplicarAbierto, setAplicarAbierto] = useState(false);
@@ -6314,9 +6329,13 @@ function Detalle({
                           type="button"
                           onClick={() => setVerOC(it.ocAsociada)}
                           title="Ver los datos de la OC y sus documentos relacionados"
-                          className="font-bold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                          className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-0.5 text-xs font-bold normal-case tracking-normal text-white shadow-sm ring-1 ring-black/10 transition hover:brightness-110"
                         >
-                          {it.ocAsociada}
+                          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                          OC {it.ocAsociada} · Ver detalle
                         </button>
                         <button
                           type="button"
@@ -6337,6 +6356,30 @@ function Detalle({
                           Estado: <span className={dato}>{infoOC.estado}</span>
                         </span>
                       )}
+                      {docsPorOC[it.ocAsociada] && (() => {
+                        const d = docsPorOC[it.ocAsociada];
+                        const chip = "rounded-full px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal ring-1";
+                        const si = "bg-white text-emerald-800 ring-emerald-600";
+                        const no = "bg-white/60 text-slate-600 ring-slate-400";
+                        return (
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className={`${chip} ${d.facturas > 0 ? si : no}`}>
+                              {d.facturas > 0 ? `✓ ${d.facturas} factura${d.facturas > 1 ? "s" : ""}` : "Sin factura"}
+                            </span>
+                            <span className={`${chip} ${(d.inventario.PE_CD ?? 0) > 0 ? si : no}`}>
+                              {(d.inventario.PE_CD ?? 0) > 0 ? `✓ ${d.inventario.PE_CD} PE_CD` : "Sin PE_CD"}
+                            </span>
+                            {(d.inventario.PE ?? 0) > 0 && (
+                              <span className={`${chip} ${si}`}>✓ {d.inventario.PE} PE</span>
+                            )}
+                            {d.notasCredito > 0 && (
+                              <span className={`${chip} bg-white text-red-700 ring-red-500`}>
+                                {d.notasCredito} NC
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })()}
                     </p>
                   </td>
                 </tr>
