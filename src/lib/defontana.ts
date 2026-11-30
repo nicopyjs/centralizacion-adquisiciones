@@ -684,6 +684,9 @@ export type DetalleOC = {
   centro: string;
   comentario: string;
   neto: number;
+  /** IVA y total con IVA de la OC (PurchaseOrder/Get: taxes y amountTotal). */
+  iva: number;
+  total: number;
   lineas: {
     linea: number;
     codigo: string;
@@ -735,6 +738,8 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
       comment?: string | null;
       amountBeforeTaxes?: number;
       amoutExempt?: number;
+      taxes?: number;
+      amountTotal?: number;
       businessCenterData?: { name?: string } | null;
       providerInfo?: { legalCode?: string; name?: string };
       purchaseOrderDetail?: {
@@ -861,6 +866,10 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
     centro: o.businessCenterData?.name?.trim() ?? "",
     comentario: o.comment?.trim() ?? "",
     neto: (Number(o.amountBeforeTaxes) || 0) + (Number(o.amoutExempt) || 0),
+    iva: Number(o.taxes) || 0,
+    total:
+      Number(o.amountTotal) ||
+      (Number(o.amountBeforeTaxes) || 0) + (Number(o.amoutExempt) || 0) + (Number(o.taxes) || 0),
     lineas: (o.purchaseOrderDetail ?? []).map((d) => ({
       linea: d.line,
       codigo: d.productId,
