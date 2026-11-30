@@ -3081,14 +3081,28 @@ function DialogoConsumo({
           </span>
           {elegibles.length === 0 ? (
             <p className="mt-1 text-sm text-muted-foreground">
-              No hay artículos disponibles: deben tener cantidad recibida que
-              aún no se haya{" "}
-              {accion === "ci"
-                ? "consumido"
-                : conEntradaDirecta
-                  ? "ingresado"
-                  : "recepcionado"}
-              .
+              {(() => {
+                const hecho =
+                  accion === "ci"
+                    ? "consumido"
+                    : conEntradaDirecta
+                      ? "ingresado a bodega"
+                      : "recepcionado en la OC";
+                if (recibidos.length === 0) {
+                  return "Todavía no hay artículos recibidos. Marca primero lo recibido en la tabla y guarda los cambios.";
+                }
+                if (recibidos.every((i) => tope(i) <= 0)) {
+                  const completo = pedido.items
+                    .filter((i) => !i.anulado)
+                    .every((i) => (i.cantidadRecibida ?? 0) >= i.cantidad);
+                  return completo
+                    ? `Este pedido ya está completamente recibido y todo lo recibido ya está ${hecho}: no queda nada por registrar.`
+                    : `Todo lo recibido hasta ahora ya está ${hecho}. Cuando llegue más, anótalo en la tabla y vuelve aquí.`;
+                }
+                return `Con esta selección no quedan artículos por ${
+                  accion === "ci" ? "consumir" : conEntradaDirecta ? "ingresar" : "recepcionar"
+                }. Revisa la OC elegida.`;
+              })()}
             </p>
           ) : (
             <>
