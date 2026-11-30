@@ -3714,7 +3714,15 @@ type DetalleOCUI = {
     anio: string;
     comprobante: string;
   }[];
-  documentos: { tipo: string; numero: string; proveedor: string; total: number; fecha: string }[];
+  documentos: {
+    tipo: string;
+    numero: string;
+    proveedor: string;
+    total: number;
+    neto: number | null;
+    iva: number | null;
+    fecha: string;
+  }[];
 };
 
 /** Datos completos de una OC de Defontana: cabecera, líneas recibidas y documentos relacionados. */
@@ -3909,6 +3917,8 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                         <th className="px-3 py-2">N°</th>
                         <th className="px-3 py-2">Proveedor</th>
                         <th className="px-3 py-2">Fecha</th>
+                        <th className="px-3 py-2 text-right">Neto</th>
+                        <th className="px-3 py-2 text-right">IVA</th>
                         <th className="px-3 py-2 text-right">Total</th>
                       </tr>
                     </thead>
@@ -3919,6 +3929,12 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                           <td className="px-3 py-2 font-semibold tabular-nums">{d.numero || "—"}</td>
                           <td className="px-3 py-2">{d.proveedor || "—"}</td>
                           <td className="px-3 py-2 tabular-nums">{fecha(d.fecha)}</td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                            {d.neto !== null ? clp(d.neto) : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                            {d.iva !== null ? clp(d.iva) : "—"}
+                          </td>
                           <td className="px-3 py-2 text-right tabular-nums">{clp(d.total)}</td>
                         </tr>
                       ))}

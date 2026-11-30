@@ -710,7 +710,11 @@ export type DetalleOC = {
     tipo: string;
     numero: string;
     proveedor: string;
+    /** Total con IVA. */
     total: number;
+    /** Neto (afecto + exento) e IVA, de Purchase/Get; null si no se pudo leer. */
+    neto: number | null;
+    iva: number | null;
     fecha: string;
   }[];
 };
@@ -762,19 +766,52 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
       documents?: {
         documentType?: string;
         documentNumber?: number | string;
+        provider?: string;
         providerName?: string;
         total?: number | string;
         emissionDate?: string;
         entryDate?: string;
       }[];
     }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`);
-    documentos = (d.documents ?? []).map((x) => ({
-      tipo: x.documentType ?? "",
-      numero: String(x.documentNumber ?? "").replace(/\.0$/, ""),
-      proveedor: x.providerName ?? "",
-      total: Number(x.total) || 0,
-      fecha: (x.emissionDate ?? x.entryDate ?? "").slice(0, 10),
-    }));
+    // El listado solo trae el total (con IVA): el neto y el IVA salen de
+    // Purchase/Get (amountBeforeTaxes + amountExempt, y taxes[].value),
+    // verificado en producción con la FCA 1956727 (119.952 + 22.791 = 142.743).
+    documentos = await Promise.all(
+      (d.documents ?? []).slice(0, 10).map(async (x) => {
+        let neto: number | null = null;
+        let iva: number | null = null;
+        try {
+          const g = await llamar<{
+            data?: {
+              amountBeforeTaxes?: number;
+              amountExempt?: number;
+              taxes?: { value?: number }[] | null;
+            };
+            amountBeforeTaxes?: number;
+            amountExempt?: number;
+            taxes?: { value?: number }[] | null;
+          }>(
+            `/api/Purchase/Get?Provider=${encodeURIComponent(x.provider ?? "")}&DocumentType=${encodeURIComponent(x.documentType ?? "")}&Number=${encodeURIComponent(String(x.documentNumber ?? ""))}`
+          );
+          const b = g.data ?? g;
+          if (typeof b.amountBeforeTaxes === "number") {
+            neto = b.amountBeforeTaxes + (Number(b.amountExempt) || 0);
+            iva = (b.taxes ?? []).reduce((a, t) => a + (Number(t.value) || 0), 0);
+          }
+        } catch {
+          // sin desglose: se muestra solo el total
+        }
+        return {
+          tipo: x.documentType ?? "",
+          numero: String(x.documentNumber ?? "").replace(/\.0$/, ""),
+          proveedor: x.providerName ?? "",
+          total: Number(x.total) || 0,
+          neto,
+          iva,
+          fecha: (x.emissionDate ?? x.entryDate ?? "").slice(0, 10),
+        };
+      })
+    );
   } catch {
     // sin documentos
   }
