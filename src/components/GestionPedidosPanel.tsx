@@ -2761,13 +2761,27 @@ function DialogoConsumo({
       accion === "ci" ? Infinity : rec - yaRecepcionado(i.consumoInterno)
     );
   };
+  // En PE_CD con OC, lo que cuenta es lo que falta por ingresar en la OC, no lo
+  // recibido en el pedido: la unidad puede diferir (p. ej. el pedido pide 1
+  // rollo y la OC compra 300 metros). Se descuenta lo ya anotado en el pedido
+  // (PECD-n) o lo ya recepcionado en la OC, el mayor de los dos, para no
+  // duplicar partes antiguos que no quedaron ligados a la línea de la OC.
+  const lineaOCde = (i: (typeof recibidos)[number]) =>
+    conEntradaDirecta && ocInfo?.estado === "ok"
+      ? ocInfo.lineas.find((x) => x.codigo === i.codigo)
+      : undefined;
+  const topeMax = (i: (typeof recibidos)[number]) => {
+    const l = lineaOCde(i);
+    if (!l) return tope(i);
+    return Math.max(tope(i), l.pedida - Math.max(yaRecepcionado(i.consumoInterno), l.recibida));
+  };
   // Con una OC elegida solo se ofrecen los artículos asociados a ella (si no
   // hay ninguno asociado, los que no tienen OC) y, si la OC está recepcionada
   // en parte, solo los que aún están pendientes de recepción en ella.
   const ocElegida = oc.trim();
   const hayAsociadosAEsta = recibidos.some((i) => i.ocAsociada === ocElegida);
   const elegibles = recibidos.filter((i) => {
-    if (tope(i) <= 0) return false;
+    if (topeMax(i) <= 0) return false;
     if (ocElegida) {
       if (i.ocAsociada && i.ocAsociada !== ocElegida) return false;
       if (hayAsociadosAEsta && i.ocAsociada !== ocElegida) return false;
@@ -2780,7 +2794,7 @@ function DialogoConsumo({
   });
   const [cantEditada, setCantEditada] = useState<Record<number, string>>({});
   const cant = (i: (typeof recibidos)[number]) =>
-    cantEditada[i.fila] ?? String(tope(i));
+    cantEditada[i.fila] ?? String(tope(i) > 0 ? tope(i) : topeMax(i));
   const [costoEditada, setCostoEditada] = useState<Record<number, string>>({});
   const costo = (i: (typeof recibidos)[number]) => costoEditada[i.fila] ?? "";
   const [desmarcadas, setDesmarcadas] = useState<Set<number>>(new Set());
@@ -2856,15 +2870,25 @@ function DialogoConsumo({
         ocInfo?.estado === "inexistente" ||
         problemasOC.length > 0));
 
-  // pe_cd: si se indica una OC válida, autocompleta bodega "PROYECTOS CD" y
-  // el costo por línea con el precio de la OC (sin pisar lo ya editado a mano).
+  // pe_cd: la bodega es siempre «PROYECTOS CD» por defecto (con o sin OC); al
+  // volver a otra acción se restituye la bodega habitual. Se puede cambiar a mano.
+  useEffect(() => {
+    const cd =
+      bodegas.find((b) => /proyectos\s*cd/i.test(b.nombre)) ??
+      bodegas.find((b) => /proyectos/i.test(b.nombre));
+    if (!cd) return;
+    setBodega((prev) => {
+      if (conEntradaDirecta) return !prev || prev === "BODEGACENTRAL" ? cd.codigo : prev;
+      return prev === cd.codigo && bodegas.some((b) => b.codigo === "BODEGACENTRAL")
+        ? "BODEGACENTRAL"
+        : prev;
+    });
+  }, [conEntradaDirecta, bodegas]);
+
+  // pe_cd con una OC válida: autocompleta el costo por línea con el precio de la
+  // OC (sin pisar lo ya editado a mano).
   useEffect(() => {
     if (!conEntradaDirecta || ocInfo?.estado !== "ok") return;
-    setBodega((prev) => {
-      if (prev && prev !== "BODEGACENTRAL") return prev;
-      const cd = bodegas.find((b) => /proyectos/i.test(b.nombre));
-      return cd ? cd.codigo : prev;
-    });
     setCostoEditada((prev) => {
       const next = { ...prev };
       for (const i of elegibles) {
@@ -2877,7 +2901,7 @@ function DialogoConsumo({
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conEntradaDirecta, ocInfo, bodegas]);
+  }, [conEntradaDirecta, ocInfo]);
 
   useEffect(() => {
     caja.current?.focus();
@@ -2916,9 +2940,9 @@ function DialogoConsumo({
     if (lineas.length === 0) return setError("Marca al menos un artículo.");
     for (const l of lineas) {
       const it = seleccion.find((i) => i.fila === l.fila)!;
-      if (!(l.cantidad > 0) || l.cantidad > tope(it)) {
+      if (!(l.cantidad > 0) || l.cantidad > topeMax(it)) {
         return setError(
-          `«${it.nombre}»: la cantidad debe ser mayor que 0 y no superar ${tope(it)}.`
+          `«${it.nombre}»: la cantidad debe ser mayor que 0 y no superar ${topeMax(it)}.`
         );
       }
       if (conRecepcionOC && !Number.isInteger(l.cantidad)) {
@@ -3387,6 +3411,15 @@ function DialogoConsumo({
                 </b>
               </p>
             )}
+            {conEntradaDirecta &&
+              seleccion
+                .filter((i) => Number(cant(i)) > tope(i) && tope(i) > 0)
+                .map((i) => (
+                  <p key={i.fila} className="mt-2 rounded-lg bg-warning-surface px-3 py-2 text-xs text-warning">
+                    «{i.nombre}»: ingresas {cant(i)}, más de lo recibido en el pedido ({tope(i)}). Se acepta porque
+                    la OC tiene esa cantidad pendiente; confirma que la unidad de la OC es distinta a la del pedido.
+                  </p>
+                ))}
             </>
           )}
         </div>

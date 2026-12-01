@@ -167,6 +167,10 @@ export async function POST(request: Request) {
       );
     }
 
+    // PE_CD con OC: el tope sale de lo que falta ingresar en la línea de la OC
+    // (la unidad del pedido puede diferir de la de la OC, p. ej. 1 rollo vs 300 m).
+    const ocPrevia =
+      conEntradaDirecta && ocNumero !== undefined ? await recepcionOC(ocNumero) : null;
     const detalle: {
       fila: number;
       cantidad: number;
@@ -196,7 +200,13 @@ export async function POST(request: Request) {
       // Los topes descuentan lo ya recepcionado / consumido desde aquí: evita
       // duplicar con doble clic y permite hacerlo en partes.
       const porConsumir = recibida - yaConsumido(marca);
-      const porRecepcionar = recibida - yaRecepcionado(marca);
+      const lineaOC = ocPrevia?.lineas.find((x) => x.codigo === str(row[11]));
+      const porRecepcionar = lineaOC
+        ? Math.max(
+            recibida - yaRecepcionado(marca),
+            lineaOC.pedida - Math.max(yaRecepcionado(marca), lineaOC.recibida)
+          )
+        : recibida - yaRecepcionado(marca);
       const tope = Math.min(
         conConsumo ? porConsumir : Infinity,
         conRecepcion ? porRecepcionar : Infinity
