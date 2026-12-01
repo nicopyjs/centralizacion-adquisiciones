@@ -1349,3 +1349,31 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
   ]);
   return { ...res, completo };
 }
+
+/**
+ * Fecha, total y clasificadores (cabecera) de un documento de inventario; null
+ * si Defontana no lo encuentra. Solo lectura (Inventory/GetDocument).
+ */
+export async function leerClasificadoresInventario(
+  tipo: string,
+  folio: number,
+  anio: number
+): Promise<{ fecha: string; total: number; clasificador1: string; clasificador2: string } | null> {
+  const g = await llamar<{
+    stockLoadOutputData?: {
+      date?: string;
+      analysis?: { clasifier1?: string | null; clasifier2?: string | null } | null;
+      details?: { count?: number; price?: number }[];
+    } | null;
+  }>(
+    `/api/Inventory/GetDocument?DocumentTypeId=${encodeURIComponent(tipo)}&Folio=${folio}&FiscalYear=${anio}`
+  );
+  const s = g.stockLoadOutputData;
+  if (!s) return null;
+  return {
+    fecha: (s.date ?? "").slice(0, 10),
+    total: Math.round((s.details ?? []).reduce((a, d) => a + (Number(d.count) || 0) * (Number(d.price) || 0), 0)),
+    clasificador1: (s.analysis?.clasifier1 ?? "").trim(),
+    clasificador2: (s.analysis?.clasifier2 ?? "").trim(),
+  };
+}
