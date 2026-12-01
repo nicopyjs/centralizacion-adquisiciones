@@ -14,7 +14,15 @@ const GRIS = "#6b7280";
 const LINEA = "#e5e7eb";
 const FUENTE = "Arial, Helvetica, sans-serif";
 
+/** Colores y fuente de la plantilla, para los bloques de HTML propios (`htmlExtra`). */
+export const ESTILO = { NEGRO, TEXTO, GRIS, LINEA, FUENTE };
+
 export const LOGO_CID = "neb-logo.jpg";
+
+/** El mismo HTML con el logo como data URI, para verlo en pantalla (no en un correo). */
+export function conLogoEnLinea(html: string): string {
+  return html.replace(`cid:${LOGO_CID}`, `data:image/jpeg;base64,${LOGO_NEB_BASE64}`);
+}
 
 /** Imagen para pasar en `CorreoSaliente.imagenes` junto con el HTML. */
 export function logoIncrustado() {
@@ -52,6 +60,8 @@ export type PlantillaCorreo = {
     tono: "ok" | "pendiente";
     items: { cantidad: string; nombre: string }[];
   }[];
+  /** HTML ya armado (y escapado) por quien llama, tras los datos y antes de las listas. */
+  htmlExtra?: string;
   /** Enlaces a archivos (Drive), con su título. */
   enlaces?: { titulo: string; items: { texto: string; url: string }[] };
   boton?: { texto: string; url: string };
@@ -139,7 +149,7 @@ export function correoHtml(p: PlantillaCorreo): string {
 </td></tr>
 <tr><td style="padding:24px 32px 32px;font-family:${FUENTE}">
 ${alerta}${intro}${filas ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${filas}</table>` : ""}
-${articulos}${listas}${enlaces}${parrafos}${boton}
+${articulos}${p.htmlExtra ?? ""}${listas}${enlaces}${parrafos}${boton}
 </td></tr>
 <tr><td style="padding:16px 32px;background:#f9fafb;border-top:1px solid ${LINEA};font-size:12px;color:${GRIS}">Mensaje automático de Centralización de Adquisiciones · NEB Chile</td></tr>
 </table></td></tr></table></body></html>`;

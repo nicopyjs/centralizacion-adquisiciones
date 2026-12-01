@@ -267,7 +267,13 @@ export async function POST(request: Request) {
       await avisarAlSolicitante(
         pedidoId,
         str(delPedido[0][3]),
-        `ya hay orden de compra para tu pedido: OC ${numero}${proveedorOC ? ` (${proveedorOC})` : ""} por ${listarNombres(lineas.map(({ row }) => str(row[12])))}.`
+        `ya hay orden de compra para tu pedido: OC ${numero}${proveedorOC ? ` (${proveedorOC})` : ""} por ${listarNombres(lineas.map(({ row }) => str(row[12])))}.`,
+        undefined,
+        {
+          titulo: "Ya hay orden de compra para tu pedido",
+          introCorreo: `Adquisiciones emitió la OC ${numero}${proveedorOC ? ` a ${proveedorOC}` : ""} para tu pedido. Abajo ves qué artículos cubre y cuándo se espera cada uno.`,
+          conReporte: true,
+        }
       );
     }
     return NextResponse.json({ ok: true, oc: numero === null ? "" : String(numero), filas });

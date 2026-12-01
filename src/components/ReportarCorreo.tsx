@@ -6,13 +6,6 @@ const MAX_ADJUNTOS = 3;
 const MAX_BYTES = 4 * 1024 * 1024;
 const EXT = /\.(pdf|xlsx|xls|csv|docx|doc|png|jpe?g|dwg|dxf|zip)$/i;
 
-type Linea = {
-  nombre: string;
-  unidad: string;
-  cantidad: number;
-  cantidadRecibida: number | null;
-};
-
 type Previa =
   | { tieneCadena: false; reportes: Reporte[] }
   | {
@@ -21,6 +14,8 @@ type Previa =
       para: string[];
       cc: string[];
       reportes: Reporte[];
+      /** HTML del correo, para verlo antes de enviarlo. */
+      vista?: string;
     };
 
 type Reporte = { ts: number; por: string; oc: string; nota: string };
@@ -30,35 +25,25 @@ const campo =
 const etiqueta =
   "mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
 
-function textoLinea(l: Linea): string {
-  const cant = l.cantidadRecibida ?? l.cantidad;
-  return `- ${cant} ${l.unidad} ${l.nombre}`.replace(/\s+/g, " ").trim();
-}
-
 function fechaCorta(ts: number): string {
   return new Date(ts).toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit" });
 }
 
 /**
- * Reporte por correo de un pedido (consumo interno, etc.): sale como respuesta
- * en la cadena del correo original, con copia al área y a gerencia.
+ * Reporte por correo del estado de un pedido: qué llegó a bodega y de qué OC
+ * (con sus partes de entrada y facturas) y qué falta por llegar. Sale como
+ * respuesta en la cadena del correo original, con copia al área y a gerencia.
+ * El contenido lo arma el servidor con lo guardado en la planilla y Defontana.
  */
-export default function ReportarCorreo({
-  folio,
-  items,
-}: {
-  folio: string;
-  items: Linea[];
-}) {
+export default function ReportarCorreo({ folio }: { folio: string }) {
   const [abierto, setAbierto] = useState(false);
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [errorPrevia, setErrorPrevia] = useState<string | null>(null);
   const [googleEmail, setGoogleEmail] = useState<string | null | undefined>(undefined);
+  // Cambia al abrir y al enviar: vuelve a leer el estado del pedido para la vista previa.
+  const [version, setVersion] = useState(0);
 
-  const [oc, setOc] = useState("");
-  const [nota, setNota] = useState("");
   const [comentario, setComentario] = useState("");
-  const [marcados, setMarcados] = useState<boolean[]>(() => items.map(() => true));
   const [adjuntos, setAdjuntos] = useState<File[]>([]);
   const [errorAdjuntos, setErrorAdjuntos] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -76,7 +61,7 @@ export default function ReportarCorreo({
         if (!cancelado) setGoogleEmail(d?.googleEmail ?? null);
       })
       .catch(() => {});
-    fetch(`/api/pedidos/reporte?folio=${encodeURIComponent(folio)}`, {
+    fetch(`/api/pedidos/reporte?folio=${encodeURIComponent(folio)}&vista=1`, {
       cache: "no-store",
     })
       .then(async (r) => {
@@ -93,7 +78,7 @@ export default function ReportarCorreo({
     return () => {
       cancelado = true;
     };
-  }, [abierto, folio, resultado]);
+  }, [abierto, folio, version]);
 
   function elegirArchivos(lista: FileList | null) {
     if (!lista) return;
@@ -111,22 +96,13 @@ export default function ReportarCorreo({
   }
 
   async function enviar() {
-    if (enviando || !oc.trim()) return;
+    if (enviando) return;
     setEnviando(true);
     setResultado(null);
     try {
       const form = new FormData();
       form.set("folio", folio);
-      form.set("oc", oc.trim());
-      form.set("nota", nota.trim());
       form.set("comentario", comentario.trim());
-      form.set(
-        "items",
-        items
-          .filter((_, i) => marcados[i])
-          .map(textoLinea)
-          .join("\n")
-      );
       for (const f of adjuntos) form.append("archivo", f);
       const res = await fetch("/api/pedidos/reporte", { method: "POST", body: form });
       const data = await res.json();
@@ -135,10 +111,9 @@ export default function ReportarCorreo({
         throw new Error(data.error || "No se pudo enviar el reporte.");
       }
       setResultado({ ok: true, enCadena: Boolean(data.enCadena) });
-      setOc("");
-      setNota("");
       setComentario("");
       setAdjuntos([]);
+      setVersion((v) => v + 1);
     } catch (err) {
       setResultado({
         ok: false,
@@ -177,6 +152,10 @@ export default function ReportarCorreo({
             </p>
           )}
 
+          {!previa && !errorPrevia && (
+            <p className="text-sm text-muted-foreground">Preparando el reporte…</p>
+          )}
+
           {previa && !previa.tieneCadena && (
             <p className="text-sm text-muted-foreground">
               Este pedido no tiene su cadena de correo registrada: solo se pueden
@@ -189,7 +168,10 @@ export default function ReportarCorreo({
             <>
               <p className="text-xs text-muted-foreground">
                 Se envía como respuesta en la cadena del pedido{" "}
-                <strong className="text-primary">{folio}</strong>.
+                <strong className="text-primary">{folio}</strong>, con lo que
+                muestra esta vista: qué llegó, de qué OC (con sus partes de
+                entrada y facturas) y qué falta. Refleja lo ya guardado: guarda
+                los cambios pendientes antes de enviar.
               </p>
               <dl className="mt-2 grid gap-x-3 gap-y-1 rounded-lg bg-muted/50 p-3 text-xs sm:grid-cols-[auto_1fr]">
                 <dt className="font-semibold text-muted-foreground">Para</dt>
@@ -199,6 +181,18 @@ export default function ReportarCorreo({
                 <dt className="font-semibold text-muted-foreground">Asunto</dt>
                 <dd className="break-words">{previa.asunto}</dd>
               </dl>
+
+              {previa.vista && (
+                <div className="mt-3">
+                  <span className={etiqueta}>Así se verá el correo</span>
+                  <iframe
+                    title={`Vista previa del reporte de ${folio}`}
+                    srcDoc={previa.vista}
+                    sandbox=""
+                    className="h-[28rem] w-full rounded-lg border border-border bg-white"
+                  />
+                </div>
+              )}
 
               {googleEmail === null ? (
                 <p className="mt-3 text-sm text-muted-foreground">
@@ -212,65 +206,9 @@ export default function ReportarCorreo({
                 </p>
               ) : (
                 <div className="mt-3 space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor={`oc-${folio}`} className={etiqueta}>
-                        N° de OC <span className="text-destructive">*</span>
-                      </label>
-                      <input
-                        id={`oc-${folio}`}
-                        className={campo}
-                        value={oc}
-                        onChange={(e) => setOc(e.target.value)}
-                        placeholder="Ej. 4589"
-                        inputMode="numeric"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={`nota-${folio}`} className={etiqueta}>
-                        Estado
-                      </label>
-                      <input
-                        id={`nota-${folio}`}
-                        className={campo}
-                        list={`notas-${folio}`}
-                        value={nota}
-                        onChange={(e) => setNota(e.target.value)}
-                        placeholder="Ej. Incompleto-Entregado"
-                      />
-                      <datalist id={`notas-${folio}`}>
-                        <option value="Completo-Entregado" />
-                        <option value="Incompleto-Entregado" />
-                      </datalist>
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className={etiqueta}>Artículos que se reportan</span>
-                    <ul className="space-y-1">
-                      {items.map((l, i) => (
-                        <li key={`${l.nombre}-${i}`}>
-                          <label className="flex cursor-pointer items-start gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              className="mt-1 h-4 w-4 accent-accent"
-                              checked={marcados[i] ?? true}
-                              onChange={(e) =>
-                                setMarcados((prev) =>
-                                  prev.map((v, j) => (j === i ? e.target.checked : v))
-                                )
-                              }
-                            />
-                            <span>{textoLinea(l).replace(/^- /, "")}</span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
                   <div>
                     <label htmlFor={`com-${folio}`} className={etiqueta}>
-                      Comentario
+                      Comentario (aparece arriba del reporte)
                     </label>
                     <textarea
                       id={`com-${folio}`}
@@ -283,7 +221,7 @@ export default function ReportarCorreo({
                   </div>
 
                   <div>
-                    <span className={etiqueta}>Consumo interno (adjunto)</span>
+                    <span className={etiqueta}>Archivos adjuntos (opcional, p. ej. consumo interno)</span>
                     <input
                       ref={inputArchivo}
                       type="file"
@@ -337,7 +275,7 @@ export default function ReportarCorreo({
                     <button
                       type="button"
                       onClick={() => void enviar()}
-                      disabled={enviando || !oc.trim()}
+                      disabled={enviando}
                       className="inline-flex h-10 items-center rounded-lg bg-accent px-4 text-sm font-bold text-accent-foreground shadow-sm transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {enviando ? "Enviando…" : "Enviar reporte"}

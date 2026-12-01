@@ -1,6 +1,7 @@
 import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type PlantillaCorreo, correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES, emailDeArea } from "@/lib/correos";
+import { armarReporte, htmlReporte, textoReporte } from "@/lib/reporte-pedido";
 import {
   enviarCorreo,
   getGoogleEmail,
@@ -18,6 +19,14 @@ const ORIGEN_APP = process.env.VERCEL_PROJECT_PRODUCTION_URL
 export type DetalleAviso = {
   /** Título grande del correo (p. ej. «Llegó parte de tu pedido»). */
   titulo: string;
+  /** Frase corta de arriba del correo; por defecto, el texto del aviso. */
+  introCorreo?: string;
+  /**
+   * Adjunta el reporte completo del pedido (qué llegó de cada OC con sus partes de
+   * entrada y facturas, y qué falta y dónde se espera), para que el correo no deje
+   * preguntas. Si no se puede armar, sale el aviso simple.
+   */
+  conReporte?: boolean;
   listas?: PlantillaCorreo["listas"];
 };
 
@@ -95,24 +104,30 @@ async function avisarPorCorreo(
   // El threadId es distinto en cada buzón: se busca por Message-ID. Si quien
   // avisa no tiene el correo original, igual sale con las cabeceras de respuesta.
   const threadId = await threadEnMiBuzon(yo, original.rfcMessageId).catch(() => null);
-  const lineasTexto = (detalle?.listas ?? [])
-    .filter((l) => l.items.length > 0)
-    .flatMap((l) => ["", `${l.titulo}:`, ...l.items.map((i) => `- ${i.cantidad} · ${i.nombre}`)]);
-  const html = correoHtml({
-    etiqueta: `Pedido ${folio}`,
-    titulo: detalle?.titulo ?? "Novedad de tu pedido",
-    parrafos: [`${texto[0].toUpperCase()}${texto.slice(1)}`],
-    listas: detalle?.listas,
-    boton: {
-      texto: "Ver pedido",
-      url: `${ORIGEN_APP}/gestion-pedidos?pedido=${encodeURIComponent(folio)}`,
-    },
-  });
-  await enviarCorreo(yo, {
-    para,
-    cc,
-    asunto: asuntoRe(original.asunto),
-    texto: [
+  const titulo = detalle?.titulo ?? "Novedad de tu pedido";
+  const intro = detalle?.introCorreo ?? `${texto[0].toUpperCase()}${texto.slice(1)}`;
+  const reporte = detalle?.conReporte ? await armarReporte(folio).catch(() => null) : null;
+
+  let html: string;
+  let cuerpoTexto: string;
+  if (reporte) {
+    html = htmlReporte(reporte, intro, ORIGEN_APP, { titulo, etiqueta: `Pedido ${folio}` });
+    cuerpoTexto = `${textoReporte(reporte, intro)}\n\nEste es un aviso automático del sistema de Centralización de Adquisiciones.`;
+  } else {
+    const lineasTexto = (detalle?.listas ?? [])
+      .filter((l) => l.items.length > 0)
+      .flatMap((l) => ["", `${l.titulo}:`, ...l.items.map((i) => `- ${i.cantidad} · ${i.nombre}`)]);
+    html = correoHtml({
+      etiqueta: `Pedido ${folio}`,
+      titulo,
+      parrafos: [intro],
+      listas: detalle?.listas,
+      boton: {
+        texto: "Ver pedido",
+        url: `${ORIGEN_APP}/gestion-pedidos?pedido=${encodeURIComponent(folio)}`,
+      },
+    });
+    cuerpoTexto = [
       "Estimados,",
       "",
       `Pedido ${folio}: ${texto}`,
@@ -122,7 +137,13 @@ async function avisarPorCorreo(
       "",
       "Saludos,",
       "Adquisiciones",
-    ].join("\n"),
+    ].join("\n");
+  }
+  await enviarCorreo(yo, {
+    para,
+    cc,
+    asunto: asuntoRe(original.asunto),
+    texto: cuerpoTexto,
     html,
     imagenes: [logoIncrustado()],
     inReplyTo: original.rfcMessageId,
