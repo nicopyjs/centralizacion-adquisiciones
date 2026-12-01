@@ -10,7 +10,7 @@ import { ETIQUETAS_SHEET, leerEtiquetas } from "@/lib/etiquetas";
 import { getCategoriasConArticulos } from "@/lib/articulos";
 import { CATEGORIAS_MATERIALES_MENORES } from "@/lib/materiales-menores";
 import { agregarMensaje, db, normArea } from "@/lib/chat";
-import { avisarAlSolicitante } from "@/lib/avisos";
+import { type LineaRecepcion, avisarAlSolicitante, resumenRecepcion } from "@/lib/avisos";
 import { getGoogleEmail, kCorreoPedido } from "@/lib/google-oauth";
 import { areasParaEnviar } from "@/lib/usuarios";
 import { getSolicitantes } from "@/lib/solicitantes";
@@ -822,7 +822,8 @@ export async function PUT(request: Request) {
       if (l.cantidadRecibida === undefined || l.cantidadRecibida === null || l.cantidadRecibida === "") continue;
       nuevasRecibidas.set(Number(l.fila), Number(l.cantidadRecibida));
     }
-    const completados: { folio: string; area: string }[] = [];
+    const recepciones: { folio: string; area: string; lineas: LineaRecepcion[]; huella: string }[] =
+      [];
     if (nuevasRecibidas.size > 0) {
       try {
         const filas = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:Z`);
@@ -835,12 +836,27 @@ export async function PUT(request: Request) {
             .filter(({ r }) => str(r[0]) === folio && str(r[25]) === "");
           if (lineasPedido.length === 0) continue;
           if (["cerrado", "anulado"].includes(str(lineasPedido[0].r[23]).toLowerCase())) continue;
-          const llego = (recibida: number, pedida: number) => pedida > 0 && recibida >= pedida;
-          const antes = lineasPedido.every(({ r }) => llego(Number(r[16]) || 0, Number(r[14]) || 0));
-          const despues = lineasPedido.every(({ r, fila }) =>
-            llego(nuevasRecibidas.get(fila) ?? (Number(r[16]) || 0), Number(r[14]) || 0)
+          // Se avisa cuando entra mercadería nueva a alguna línea del pedido (llegada
+          // parcial o completa), con el estado de todo el pedido: qué llegó y qué falta.
+          const hayIngreso = lineasPedido.some(
+            ({ r, fila }) =>
+              nuevasRecibidas.has(fila) &&
+              (nuevasRecibidas.get(fila) ?? 0) > (Number(r[16]) || 0)
           );
-          if (!antes && despues) completados.push({ folio, area: str(lineasPedido[0].r[3]) });
+          if (!hayIngreso) continue;
+          const lineasRecepcion = lineasPedido.map(({ r, fila }) => ({
+            nombre: str(r[12]),
+            unidad: str(r[13]),
+            pedida: Number(r[14]) || 0,
+            recibida: nuevasRecibidas.get(fila) ?? (Number(r[16]) || 0),
+          }));
+          recepciones.push({
+            folio,
+            area: str(lineasPedido[0].r[3]),
+            lineas: lineasRecepcion,
+            // Mismo estado, mismo aviso: un doble clic no manda el correo dos veces.
+            huella: lineasRecepcion.map((l) => l.recibida).join("-"),
+          });
         }
       } catch {
         // sin aviso: el guardado de las cantidades no depende de esto
@@ -849,14 +865,19 @@ export async function PUT(request: Request) {
 
     await batchWriteRanges(sheetId, data);
     await Promise.all(
-      completados.map(({ folio, area }) =>
-        avisarAlSolicitante(
+      recepciones.map(({ folio, area, lineas: ls, huella }) => {
+        const r = resumenRecepcion(ls);
+        return avisarAlSolicitante(
           folio,
           area,
-          "¡tu pedido llegó completo! Ya está en bodega de Adquisiciones.",
-          { clave: `completo:${folio}`, ttlSegundos: 6 * 3600 }
-        )
-      )
+          r.texto,
+          { clave: `recepcion:${folio}:${huella}`, ttlSegundos: 6 * 3600 },
+          {
+            titulo: r.completo ? "¡Tu pedido llegó completo!" : "Llegó parte de tu pedido",
+            listas: r.listas,
+          }
+        );
+      })
     );
     return NextResponse.json({ ok: true, resultados });
   } catch (err) {
