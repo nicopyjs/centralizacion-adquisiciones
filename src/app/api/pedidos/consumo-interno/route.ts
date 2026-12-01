@@ -303,9 +303,20 @@ export async function POST(request: Request) {
       }
     }
 
-    const fecha = new Date().toLocaleDateString("sv-SE", {
+    const hoy = new Date().toLocaleDateString("sv-SE", {
       timeZone: "America/Santiago",
     });
+    // PE_CD: el gasto se imputa al día en que se entregó el pedido («Entregado
+    // el», columna V; la más tardía de las líneas), no al día en que se registra.
+    // Sin esa fecha, o si fuera futura, queda el día de hoy.
+    const entregada = conEntradaDirecta
+      ? detalle
+          .map((d) => str(rows[d.fila - 2]?.[21]))
+          .filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f))
+          .sort()
+          .pop()
+      : undefined;
+    const fecha = entregada && entregada <= hoy ? entregada : hoy;
     const glosa = [
       pedidoId,
       conEntradaDirecta && oc && facturaNumero ? `${oc.proveedorNombre} FAC-${facturaNumero}` : "",

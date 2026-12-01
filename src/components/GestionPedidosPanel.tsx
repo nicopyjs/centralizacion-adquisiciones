@@ -2856,15 +2856,25 @@ function DialogoConsumo({
         ocInfo?.estado === "inexistente" ||
         problemasOC.length > 0));
 
-  // pe_cd: si se indica una OC válida, autocompleta bodega "PROYECTOS CD" y
-  // el costo por línea con el precio de la OC (sin pisar lo ya editado a mano).
+  // pe_cd: la bodega es siempre «PROYECTOS CD» por defecto (con o sin OC); al
+  // volver a otra acción se restituye la bodega habitual. Se puede cambiar a mano.
+  useEffect(() => {
+    const cd =
+      bodegas.find((b) => /proyectos\s*cd/i.test(b.nombre)) ??
+      bodegas.find((b) => /proyectos/i.test(b.nombre));
+    if (!cd) return;
+    setBodega((prev) => {
+      if (conEntradaDirecta) return !prev || prev === "BODEGACENTRAL" ? cd.codigo : prev;
+      return prev === cd.codigo && bodegas.some((b) => b.codigo === "BODEGACENTRAL")
+        ? "BODEGACENTRAL"
+        : prev;
+    });
+  }, [conEntradaDirecta, bodegas]);
+
+  // pe_cd con una OC válida: autocompleta el costo por línea con el precio de la
+  // OC (sin pisar lo ya editado a mano).
   useEffect(() => {
     if (!conEntradaDirecta || ocInfo?.estado !== "ok") return;
-    setBodega((prev) => {
-      if (prev && prev !== "BODEGACENTRAL") return prev;
-      const cd = bodegas.find((b) => /proyectos/i.test(b.nombre));
-      return cd ? cd.codigo : prev;
-    });
     setCostoEditada((prev) => {
       const next = { ...prev };
       for (const i of elegibles) {
@@ -2877,7 +2887,7 @@ function DialogoConsumo({
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conEntradaDirecta, ocInfo, bodegas]);
+  }, [conEntradaDirecta, ocInfo]);
 
   useEffect(() => {
     caja.current?.focus();

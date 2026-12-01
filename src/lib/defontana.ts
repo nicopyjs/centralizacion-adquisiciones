@@ -209,13 +209,18 @@ export async function crearConsumoInterno(
 }
 
 /**
- * Los clasificadores del pedido se guardan como "05 INT - Instalaciones";
- * Defontana guarda solo el código ("05"). Mandar el texto completo hace fallar
- * el guardado del encabezado ("An error occurred while saving the entity
+ * Los clasificadores del pedido se guardan como "05 INT - Instalaciones"; el
+ * código que usa Defontana en los comprobantes es "05 INT" (número y sigla:
+ * `classifier1Id` de GetVoucher trae "05 INT", "09 CLI"…, verificado el
+ * 2026-12-01). Mandar solo "05" se guarda en el documento de inventario pero no
+ * calza con el maestro, y en Contabilidad AREA_TRAB / AREA_NEG quedan vacíos
+ * (PE_CD 286 y 289). Mandar el texto completo, en cambio, hace fallar el
+ * guardado del encabezado ("An error occurred while saving the entity
  * changes"): reproducido en `replapi` el 2026-11-13 con el pedido INT-34.
  */
 export function codigoClasificador(valor: string | undefined): string {
-  return (valor ?? "").trim().split(/\s+/)[0] ?? "";
+  const t = (valor ?? "").trim().split(/\s+/);
+  return /^\d+$/.test(t[0] ?? "") && /^[A-Za-z0-9]+$/.test(t[1] ?? "") ? `${t[0]} ${t[1]}` : (t[0] ?? "");
 }
 
 export type ParteEntradaCostoDirectoInput = {
@@ -1343,4 +1348,32 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
     })(),
   ]);
   return { ...res, completo };
+}
+
+/**
+ * Fecha, total y clasificadores (cabecera) de un documento de inventario; null
+ * si Defontana no lo encuentra. Solo lectura (Inventory/GetDocument).
+ */
+export async function leerClasificadoresInventario(
+  tipo: string,
+  folio: number,
+  anio: number
+): Promise<{ fecha: string; total: number; clasificador1: string; clasificador2: string } | null> {
+  const g = await llamar<{
+    stockLoadOutputData?: {
+      date?: string;
+      analysis?: { clasifier1?: string | null; clasifier2?: string | null } | null;
+      details?: { count?: number; price?: number }[];
+    } | null;
+  }>(
+    `/api/Inventory/GetDocument?DocumentTypeId=${encodeURIComponent(tipo)}&Folio=${folio}&FiscalYear=${anio}`
+  );
+  const s = g.stockLoadOutputData;
+  if (!s) return null;
+  return {
+    fecha: (s.date ?? "").slice(0, 10),
+    total: Math.round((s.details ?? []).reduce((a, d) => a + (Number(d.count) || 0) * (Number(d.price) || 0), 0)),
+    clasificador1: (s.analysis?.clasifier1 ?? "").trim(),
+    clasificador2: (s.analysis?.clasifier2 ?? "").trim(),
+  };
 }
