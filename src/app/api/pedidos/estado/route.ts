@@ -97,8 +97,16 @@ export async function POST(request: Request) {
         : estadoKey === "anulado"
           ? `tu pedido fue anulado. Motivo: ${motivo}`
           : "tu pedido fue reabierto y vuelve a estar en gestión.";
+    const titulo =
+      estadoKey === "cerrado"
+        ? "Tu pedido fue cerrado"
+        : estadoKey === "anulado"
+          ? "Tu pedido fue anulado"
+          : "Tu pedido fue reabierto";
     await Promise.all(
-      Array.from(encontrados).map((id) => avisarAlSolicitante(id, areaDe.get(id) ?? "", texto))
+      Array.from(encontrados).map((id) =>
+        avisarAlSolicitante(id, areaDe.get(id) ?? "", texto, undefined, { titulo })
+      )
     );
     return NextResponse.json({
       ok: true,

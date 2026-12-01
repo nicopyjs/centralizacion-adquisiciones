@@ -874,6 +874,10 @@ export async function PUT(request: Request) {
           { clave: `recepcion:${folio}:${huella}`, ttlSegundos: 6 * 3600 },
           {
             titulo: r.completo ? "¡Tu pedido llegó completo!" : "Llegó parte de tu pedido",
+            introCorreo: r.completo
+              ? "¡Tu pedido llegó completo! Ya está en bodega de Adquisiciones."
+              : "Llegó parte de tu pedido. Abajo ves qué llegó, de qué OC y qué falta por recibir.",
+            conReporte: true,
             listas: r.listas,
           }
         );

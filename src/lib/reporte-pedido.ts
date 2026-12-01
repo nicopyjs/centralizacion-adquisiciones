@@ -207,7 +207,13 @@ export function textoReporte(r: ReportePedido, comentario: string): string {
   return salida.join("\n");
 }
 
-export function htmlReporte(r: ReportePedido, comentario: string, origen: string): string {
+export function htmlReporte(
+  r: ReportePedido,
+  comentario: string,
+  origen: string,
+  /** Título y etiqueta propios (los avisos automáticos usan «Llegó parte de tu pedido», etc.). */
+  opciones?: { titulo?: string; etiqueta?: string }
+): string {
   const { NEGRO, TEXTO, GRIS, LINEA } = ESTILO;
   const s = resumen(r);
   const VERDE = "#047857";
@@ -277,8 +283,10 @@ export function htmlReporte(r: ReportePedido, comentario: string, origen: string
     `.</p>`;
 
   return correoHtml({
-    etiqueta: `Pedido ${r.folio} · reporte de estado`,
-    titulo: s.estado === "Completo" ? "Pedido completo" : `Pedido ${s.estado.toLowerCase()}`,
+    etiqueta: opciones?.etiqueta ?? `Pedido ${r.folio} · reporte de estado`,
+    titulo:
+      opciones?.titulo ??
+      (s.estado === "Completo" ? "Pedido completo" : `Pedido ${s.estado.toLowerCase()}`),
     filas: [
       ["Centro de negocio", r.centro],
       ["Solicitante", r.solicitante],
