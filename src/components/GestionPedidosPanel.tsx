@@ -6263,7 +6263,7 @@ function Detalle({
           onActividad={onActividad}
         />
         {pedido.sinCorreo && <CorreoFaltante folio={pedido.pedidoId} />}
-        <ReportarCorreo folio={pedido.pedidoId} items={vigentes} />
+        <ReportarCorreo folio={pedido.pedidoId} />
         {!bloqueado && conOC.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {conOC.length > 0 && (

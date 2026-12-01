@@ -1006,7 +1006,7 @@ export default function MisPedidosPanel() {
                     onActividad={refrescarNoLeidos}
                   />
                   {p.sinCorreo && <CorreoFaltante folio={p.pedidoId} />}
-                  <ReportarCorreo folio={p.pedidoId} items={vigentes} />
+                  <ReportarCorreo folio={p.pedidoId} />
 
                   <ul className="mt-4 space-y-2 md:hidden">
                     {p.items.map((it, i) => {
