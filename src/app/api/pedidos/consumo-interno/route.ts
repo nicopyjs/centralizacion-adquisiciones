@@ -167,10 +167,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // PE_CD con OC: el tope sale de lo que falta ingresar en la línea de la OC
-    // (la unidad del pedido puede diferir de la de la OC, p. ej. 1 rollo vs 300 m).
-    const ocPrevia =
-      conEntradaDirecta && ocNumero !== undefined ? await recepcionOC(ocNumero) : null;
     const detalle: {
       fila: number;
       cantidad: number;
@@ -200,13 +196,7 @@ export async function POST(request: Request) {
       // Los topes descuentan lo ya recepcionado / consumido desde aquí: evita
       // duplicar con doble clic y permite hacerlo en partes.
       const porConsumir = recibida - yaConsumido(marca);
-      const lineaOC = ocPrevia?.lineas.find((x) => x.codigo === str(row[11]));
-      const porRecepcionar = lineaOC
-        ? Math.max(
-            recibida - yaRecepcionado(marca),
-            lineaOC.pedida - Math.max(yaRecepcionado(marca), lineaOC.recibida)
-          )
-        : recibida - yaRecepcionado(marca);
+      const porRecepcionar = recibida - yaRecepcionado(marca);
       const tope = Math.min(
         conConsumo ? porConsumir : Infinity,
         conRecepcion ? porRecepcionar : Infinity
@@ -313,9 +303,20 @@ export async function POST(request: Request) {
       }
     }
 
-    const fecha = new Date().toLocaleDateString("sv-SE", {
+    const hoy = new Date().toLocaleDateString("sv-SE", {
       timeZone: "America/Santiago",
     });
+    // PE_CD: el gasto se imputa al día en que se entregó el pedido («Entregado
+    // el», columna V; la más tardía de las líneas), no al día en que se registra.
+    // Sin esa fecha, o si fuera futura, queda el día de hoy.
+    const entregada = conEntradaDirecta
+      ? detalle
+          .map((d) => str(rows[d.fila - 2]?.[21]))
+          .filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f))
+          .sort()
+          .pop()
+      : undefined;
+    const fecha = entregada && entregada <= hoy ? entregada : hoy;
     const glosa = [
       pedidoId,
       conEntradaDirecta && oc && facturaNumero ? `${oc.proveedorNombre} FAC-${facturaNumero}` : "",

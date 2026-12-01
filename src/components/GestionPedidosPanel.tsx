@@ -2761,27 +2761,13 @@ function DialogoConsumo({
       accion === "ci" ? Infinity : rec - yaRecepcionado(i.consumoInterno)
     );
   };
-  // En PE_CD con OC, lo que cuenta es lo que falta por ingresar en la OC, no lo
-  // recibido en el pedido: la unidad puede diferir (p. ej. el pedido pide 1
-  // rollo y la OC compra 300 metros). Se descuenta lo ya anotado en el pedido
-  // (PECD-n) o lo ya recepcionado en la OC, el mayor de los dos, para no
-  // duplicar partes antiguos que no quedaron ligados a la línea de la OC.
-  const lineaOCde = (i: (typeof recibidos)[number]) =>
-    conEntradaDirecta && ocInfo?.estado === "ok"
-      ? ocInfo.lineas.find((x) => x.codigo === i.codigo)
-      : undefined;
-  const topeMax = (i: (typeof recibidos)[number]) => {
-    const l = lineaOCde(i);
-    if (!l) return tope(i);
-    return Math.max(tope(i), l.pedida - Math.max(yaRecepcionado(i.consumoInterno), l.recibida));
-  };
   // Con una OC elegida solo se ofrecen los artículos asociados a ella (si no
   // hay ninguno asociado, los que no tienen OC) y, si la OC está recepcionada
   // en parte, solo los que aún están pendientes de recepción en ella.
   const ocElegida = oc.trim();
   const hayAsociadosAEsta = recibidos.some((i) => i.ocAsociada === ocElegida);
   const elegibles = recibidos.filter((i) => {
-    if (topeMax(i) <= 0) return false;
+    if (tope(i) <= 0) return false;
     if (ocElegida) {
       if (i.ocAsociada && i.ocAsociada !== ocElegida) return false;
       if (hayAsociadosAEsta && i.ocAsociada !== ocElegida) return false;
@@ -2794,7 +2780,7 @@ function DialogoConsumo({
   });
   const [cantEditada, setCantEditada] = useState<Record<number, string>>({});
   const cant = (i: (typeof recibidos)[number]) =>
-    cantEditada[i.fila] ?? String(tope(i) > 0 ? tope(i) : topeMax(i));
+    cantEditada[i.fila] ?? String(tope(i));
   const [costoEditada, setCostoEditada] = useState<Record<number, string>>({});
   const costo = (i: (typeof recibidos)[number]) => costoEditada[i.fila] ?? "";
   const [desmarcadas, setDesmarcadas] = useState<Set<number>>(new Set());
@@ -2940,9 +2926,9 @@ function DialogoConsumo({
     if (lineas.length === 0) return setError("Marca al menos un artículo.");
     for (const l of lineas) {
       const it = seleccion.find((i) => i.fila === l.fila)!;
-      if (!(l.cantidad > 0) || l.cantidad > topeMax(it)) {
+      if (!(l.cantidad > 0) || l.cantidad > tope(it)) {
         return setError(
-          `«${it.nombre}»: la cantidad debe ser mayor que 0 y no superar ${topeMax(it)}.`
+          `«${it.nombre}»: la cantidad debe ser mayor que 0 y no superar ${tope(it)}.`
         );
       }
       if (conRecepcionOC && !Number.isInteger(l.cantidad)) {
@@ -3411,15 +3397,6 @@ function DialogoConsumo({
                 </b>
               </p>
             )}
-            {conEntradaDirecta &&
-              seleccion
-                .filter((i) => Number(cant(i)) > tope(i) && tope(i) > 0)
-                .map((i) => (
-                  <p key={i.fila} className="mt-2 rounded-lg bg-warning-surface px-3 py-2 text-xs text-warning">
-                    «{i.nombre}»: ingresas {cant(i)}, más de lo recibido en el pedido ({tope(i)}). Se acepta porque
-                    la OC tiene esa cantidad pendiente; confirma que la unidad de la OC es distinta a la del pedido.
-                  </p>
-                ))}
             </>
           )}
         </div>
