@@ -1,4 +1,5 @@
 import { agregarMensaje, db, normArea } from "@/lib/chat";
+import { type PlantillaCorreo, correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES, emailDeArea } from "@/lib/correos";
 import {
   enviarCorreo,
@@ -9,6 +10,62 @@ import {
 
 const asuntoRe = (a: string) => (/^re:/i.test(a) ? a : `Re: ${a}`);
 
+const ORIGEN_APP = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  : "https://centralizacion-adquisiciones.vercel.app";
+
+/** Lo que el correo muestra además del texto del aviso. */
+export type DetalleAviso = {
+  /** Título grande del correo (p. ej. «Llegó parte de tu pedido»). */
+  titulo: string;
+  listas?: PlantillaCorreo["listas"];
+};
+
+export type LineaRecepcion = { nombre: string; unidad: string; pedida: number; recibida: number };
+
+const cantidad = (n: number, unidad: string) =>
+  `${n.toLocaleString("es-CL")}${unidad ? ` ${unidad}` : ""}`;
+
+/**
+ * Estado de la recepción de un pedido: qué ya llegó a bodega y qué falta.
+ * Devuelve el texto del aviso (chat) y las listas del correo.
+ */
+export function resumenRecepcion(lineas: LineaRecepcion[]): {
+  texto: string;
+  listas: NonNullable<DetalleAviso["listas"]>;
+  completo: boolean;
+} {
+  const llegaron = lineas.filter((l) => l.recibida > 0);
+  const faltan = lineas.filter((l) => l.pedida > 0 && l.recibida < l.pedida);
+  const listas: NonNullable<DetalleAviso["listas"]> = [
+    {
+      titulo: "Llegó a bodega",
+      tono: "ok",
+      items: llegaron.map((l) => ({
+        cantidad: `${cantidad(l.recibida, l.unidad)} de ${l.pedida.toLocaleString("es-CL")}`,
+        nombre: l.nombre,
+      })),
+    },
+    {
+      titulo: "Pendiente por recibir",
+      tono: "pendiente",
+      items: faltan.map((l) => ({
+        cantidad: `Faltan ${cantidad(l.pedida - l.recibida, l.unidad)}`,
+        nombre: l.nombre,
+      })),
+    },
+  ];
+  const texto =
+    faltan.length === 0
+      ? "¡tu pedido llegó completo! Ya está en bodega de Adquisiciones."
+      : `llegó parte de tu pedido. Ya en bodega: ${listarNombres(llegaron.map((l) => l.nombre), 4)}. ` +
+        `Pendiente por recibir: ${faltan
+          .slice(0, 4)
+          .map((l) => `«${l.nombre}» (faltan ${cantidad(l.pedida - l.recibida, l.unidad)})`)
+          .join(", ")}${faltan.length > 4 ? ` y ${faltan.length - 4} más` : ""}.`;
+  return { texto, listas, completo: faltan.length === 0 };
+}
+
 /**
  * Responde en la cadena de correo del pedido (la del correo de solicitud) con el
  * aviso. Sale desde la cuenta Google de quien ejecuta la acción en el panel;
@@ -17,7 +74,12 @@ const asuntoRe = (a: string) => (/^re:/i.test(a) ? a : `Re: ${a}`);
  * chat. Para: quien envió el pedido y Adquisiciones; copia: el grupo del área.
  * Con AVISOS_CORREO=0 se apaga sin tocar el código.
  */
-async function avisarPorCorreo(folio: string, area: string, texto: string): Promise<void> {
+async function avisarPorCorreo(
+  folio: string,
+  area: string,
+  texto: string,
+  detalle?: DetalleAviso
+): Promise<void> {
   if (process.env.AVISOS_CORREO === "0") return;
   const yo = await getGoogleEmail();
   if (!yo) return;
@@ -33,6 +95,19 @@ async function avisarPorCorreo(folio: string, area: string, texto: string): Prom
   // El threadId es distinto en cada buzón: se busca por Message-ID. Si quien
   // avisa no tiene el correo original, igual sale con las cabeceras de respuesta.
   const threadId = await threadEnMiBuzon(yo, original.rfcMessageId).catch(() => null);
+  const lineasTexto = (detalle?.listas ?? [])
+    .filter((l) => l.items.length > 0)
+    .flatMap((l) => ["", `${l.titulo}:`, ...l.items.map((i) => `- ${i.cantidad} · ${i.nombre}`)]);
+  const html = correoHtml({
+    etiqueta: `Pedido ${folio}`,
+    titulo: detalle?.titulo ?? "Novedad de tu pedido",
+    parrafos: [`${texto[0].toUpperCase()}${texto.slice(1)}`],
+    listas: detalle?.listas,
+    boton: {
+      texto: "Ver pedido",
+      url: `${ORIGEN_APP}/gestion-pedidos?pedido=${encodeURIComponent(folio)}`,
+    },
+  });
   await enviarCorreo(yo, {
     para,
     cc,
@@ -41,12 +116,15 @@ async function avisarPorCorreo(folio: string, area: string, texto: string): Prom
       "Estimados,",
       "",
       `Pedido ${folio}: ${texto}`,
+      ...lineasTexto,
       "",
       "Este es un aviso automático del sistema de Centralización de Adquisiciones.",
       "",
       "Saludos,",
       "Adquisiciones",
     ].join("\n"),
+    html,
+    imagenes: [logoIncrustado()],
     inReplyTo: original.rfcMessageId,
     threadId: threadId ?? undefined,
   });
@@ -67,7 +145,8 @@ export async function avisarAlSolicitante(
   folio: string,
   area: string,
   texto: string,
-  dedupe?: { clave: string; ttlSegundos: number }
+  dedupe?: { clave: string; ttlSegundos: number },
+  detalle?: DetalleAviso
 ): Promise<void> {
   if (!folio || !area) return;
   try {
@@ -90,7 +169,7 @@ export async function avisarAlSolicitante(
       ts: Date.now(),
       adjuntos: [],
     }),
-    avisarPorCorreo(folio, area, texto).catch((err) =>
+    avisarPorCorreo(folio, area, texto, detalle).catch((err) =>
       console.error("Aviso por correo falló:", err instanceof Error ? err.message : err)
     ),
   ]);

@@ -46,6 +46,12 @@ export type PlantillaCorreo = {
   parrafos?: string[];
   /** Tabla de artículos: cantidad + unidad, nombre y comentario opcional. */
   articulos?: { cantidad: string; nombre: string; comentario?: string }[];
+  /** Listas tituladas de artículos (p. ej. «Llegó a bodega» / «Pendiente por recibir»). */
+  listas?: {
+    titulo: string;
+    tono: "ok" | "pendiente";
+    items: { cantidad: string; nombre: string }[];
+  }[];
   /** Enlaces a archivos (Drive), con su título. */
   enlaces?: { titulo: string; items: { texto: string; url: string }[] };
   boton?: { texto: string; url: string };
@@ -76,6 +82,24 @@ export function correoHtml(p: PlantillaCorreo): string {
         .join("") +
       `</table>`
     : "";
+  const listas = (p.listas ?? [])
+    .filter((l) => l.items.length > 0)
+    .map((l) => {
+      const color = l.tono === "ok" ? "#047857" : "#b45309";
+      return (
+        `<p style="margin:24px 0 8px;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${color}">${esc(l.titulo)}</p>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-left:4px solid ${color}">` +
+        l.items
+          .map(
+            (a) =>
+              `<tr><td style="padding:9px 12px;border-bottom:1px solid ${LINEA};font-size:14px;color:${NEGRO};font-weight:bold;white-space:nowrap;vertical-align:top">${esc(a.cantidad)}</td>` +
+              `<td style="padding:9px 0;border-bottom:1px solid ${LINEA};font-size:14px;color:${TEXTO};vertical-align:top">${esc(a.nombre)}</td></tr>`
+          )
+          .join("") +
+        `</table>`
+      );
+    })
+    .join("");
   const parrafos = (p.parrafos ?? [])
     .map(
       (t) =>
@@ -115,7 +139,7 @@ export function correoHtml(p: PlantillaCorreo): string {
 </td></tr>
 <tr><td style="padding:24px 32px 32px;font-family:${FUENTE}">
 ${alerta}${intro}${filas ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${filas}</table>` : ""}
-${articulos}${enlaces}${parrafos}${boton}
+${articulos}${listas}${enlaces}${parrafos}${boton}
 </td></tr>
 <tr><td style="padding:16px 32px;background:#f9fafb;border-top:1px solid ${LINEA};font-size:12px;color:${GRIS}">Mensaje automático de Centralización de Adquisiciones · NEB Chile</td></tr>
 </table></td></tr></table></body></html>`;
