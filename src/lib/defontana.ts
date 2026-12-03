@@ -887,6 +887,7 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
           const g = await llamar<{
             stockLoadOutputData?: {
               date?: string;
+              destinationStowageId?: string | null;
               details?: { count?: number; price?: number }[];
             } | null;
           }>(
@@ -894,6 +895,9 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
           );
           const s = g.stockLoadOutputData;
           if (!s) return;
+          // La recepción guarda la bodega con que se creó y no se actualiza si el
+          // documento se mueve después: manda la del documento de inventario.
+          if (s.destinationStowageId) r.bodega = s.destinationStowageId;
           r.fecha = (s.date ?? "").slice(0, 10);
           r.monto = Math.round(
             (s.details ?? []).reduce((a, d) => a + (Number(d.count) || 0) * (Number(d.price) || 0), 0)
