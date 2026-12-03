@@ -4280,7 +4280,17 @@ function DialogoQueHacer({
   );
 }
 
-function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }) {
+function DialogoDetalleOC({
+  oc,
+  solo: soloInicial,
+  onCerrar,
+}: {
+  oc: string;
+  /** Muestra solo las facturas o solo los movimientos de inventario (desde los chips de la franja). */
+  solo?: "facturas" | "inventario";
+  onCerrar: () => void;
+}) {
+  const [solo, setSolo] = useState(soloInicial);
   const [datos, setDatos] = useState<DetalleOCUI | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [comprobante, setComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
@@ -4326,7 +4336,12 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
-            Orden de compra {oc}
+            {solo === "facturas"
+              ? "Facturas de la OC"
+              : solo === "inventario"
+                ? "Movimientos de inventario de la OC"
+                : "Orden de compra"}{" "}
+            {oc}
             {datos && (
               <span className="ml-2 rounded-full bg-accent/10 px-2.5 py-0.5 align-middle text-xs font-bold normal-case tracking-normal text-accent">
                 {datos.estado}
@@ -4351,6 +4366,19 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
           <p className="mt-6 text-sm text-muted-foreground">Consultando Defontana…</p>
         ) : (
           <div className="mt-3 space-y-4 text-sm text-card-foreground">
+            {solo && (
+              <p className="text-xs text-muted-foreground">
+                Haz clic en el número para ver su comprobante contable.{" "}
+                <button
+                  type="button"
+                  onClick={() => setSolo(undefined)}
+                  className="font-semibold text-accent underline"
+                >
+                  Ver la OC completa
+                </button>
+              </p>
+            )}
+            {!solo && (
             <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[1fr_1fr_auto]">
               {(
                 [
@@ -4397,7 +4425,9 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                 </div>
               )}
             </dl>
+            )}
 
+            {!solo && (
             <div>
               <p className={labelClass}>Artículos de la OC</p>
               <div className="mt-1 overflow-x-auto rounded-lg border border-border">
@@ -4438,7 +4468,9 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                 </table>
               </div>
             </div>
+            )}
 
+            {solo !== "facturas" && (
             <div>
               <p className={labelClass}>Recepciones y movimientos de inventario</p>
               {datos.recepciones.length === 0 ? (
@@ -4496,7 +4528,9 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                 </div>
               )}
             </div>
+            )}
 
+            {solo !== "inventario" && (
             <div>
               <p className={labelClass}>Documentos relacionados (facturas y notas de crédito)</p>
               {datos.documentos.length === 0 ? (
@@ -4556,6 +4590,7 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 
@@ -5955,7 +5990,7 @@ function Detalle({
   // OC asociadas a los artículos: se leen de Defontana (proveedor, fecha, estado).
   const [asociando, setAsociando] = useState(false);
   const [creandoOC, setCreandoOC] = useState(false);
-  const [verOC, setVerOC] = useState<string | null>(null);
+  const [verOC, setVerOC] = useState<{ oc: string; solo?: "facturas" | "inventario" } | null>(null);
   const [ocInfos, setOcInfos] = useState<Record<string, InfoOC>>({});
   const ocsAsociadas = Array.from(
     new Set(pedido.items.map((i) => i.ocAsociada).filter(Boolean))
@@ -6511,7 +6546,7 @@ function Detalle({
         )}
       </div>
 
-      {verOC && <DialogoDetalleOC oc={verOC} onCerrar={() => setVerOC(null)} />}
+      {verOC && <DialogoDetalleOC oc={verOC.oc} solo={verOC.solo} onCerrar={() => setVerOC(null)} />}
       {creandoOC && (
         <DialogoCrearOC
           pedido={pedido}
@@ -6945,7 +6980,7 @@ function Detalle({
                         OC:{" "}
                         <button
                           type="button"
-                          onClick={() => setVerOC(it.ocAsociada)}
+                          onClick={() => setVerOC({ oc: it.ocAsociada })}
                           title="Ver los datos de la OC y sus documentos relacionados"
                           className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-0.5 text-xs font-bold normal-case tracking-normal text-white shadow-sm ring-1 ring-black/10 transition hover:brightness-110"
                         >
@@ -6981,14 +7016,39 @@ function Detalle({
                         const no = "bg-white/60 text-slate-600 ring-slate-400";
                         return (
                           <span className="flex flex-wrap items-center gap-1.5">
-                            <span className={`${chip} ${d.facturas > 0 ? si : no}`}>
-                              {d.facturas > 0 ? `✓ ${d.facturas} factura${d.facturas > 1 ? "s" : ""}` : "Sin factura"}
-                            </span>
-                            <span className={`${chip} ${(d.inventario.PE_CD ?? 0) > 0 ? si : no}`}>
-                              {(d.inventario.PE_CD ?? 0) > 0 ? `✓ ${d.inventario.PE_CD} PE_CD` : "Sin PE_CD"}
-                            </span>
+                            {d.facturas > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setVerOC({ oc: it.ocAsociada, solo: "facturas" })}
+                                title="Ver las facturas de la OC"
+                                className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
+                              >
+                                ✓ {d.facturas} factura{d.facturas > 1 ? "s" : ""}
+                              </button>
+                            ) : (
+                              <span className={`${chip} ${no}`}>Sin factura</span>
+                            )}
+                            {(d.inventario.PE_CD ?? 0) > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setVerOC({ oc: it.ocAsociada, solo: "inventario" })}
+                                title="Ver los movimientos de inventario (PE_CD) de la OC"
+                                className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
+                              >
+                                ✓ {d.inventario.PE_CD} PE_CD
+                              </button>
+                            ) : (
+                              <span className={`${chip} ${no}`}>Sin PE_CD</span>
+                            )}
                             {(d.inventario.PE ?? 0) > 0 && (
-                              <span className={`${chip} ${si}`}>✓ {d.inventario.PE} PE</span>
+                              <button
+                                type="button"
+                                onClick={() => setVerOC({ oc: it.ocAsociada, solo: "inventario" })}
+                                title="Ver los movimientos de inventario (PE) de la OC"
+                                className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
+                              >
+                                ✓ {d.inventario.PE} PE
+                              </button>
                             )}
                             {d.facturas > 0 && d.ocTotal > 0 && (
                               <span
@@ -6999,7 +7059,7 @@ function Detalle({
                                     : "bg-amber-100 text-amber-900 ring-amber-600"
                                 }`}
                               >
-                                {diferenciaFactura(d) === null ? "✓" : "⚠"} OC-FAC {difConSigno(d.facturado - d.ocTotal)}
+                                {diferenciaFactura(d) === null ? "✓" : "⚠"} OC-FA {difConSigno(d.facturado - d.ocTotal)}
                               </span>
                             )}
                             {diferenciaIngreso(d) !== null && (
@@ -7011,7 +7071,7 @@ function Detalle({
                                     : "bg-amber-100 text-amber-900 ring-amber-600"
                                 }`}
                               >
-                                {diferenciaIngreso(d) === 0 ? "✓" : "⚠"} FAC-PE {difConSigno(diferenciaIngreso(d) ?? 0)}
+                                {diferenciaIngreso(d) === 0 ? "✓" : "⚠"} FA-PE {difConSigno(diferenciaIngreso(d) ?? 0)}
                               </span>
                             )}
                             {d.notasCredito > 0 && (
