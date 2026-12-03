@@ -1397,6 +1397,10 @@ export type ResumenDocsOC = {
   facturado: number;
   /** Total con IVA de la OC (PurchaseOrder/Get.amountTotal). */
   ocTotal: number;
+  /** Neto facturado (afecto + exento, menos notas de crédito); null si no se pudo leer. */
+  facturadoNeto: number | null;
+  /** Neto ingresado a bodega con PE y PE_CD (cantidad × precio); null si no se pudo leer. */
+  ingresadoNeto: number | null;
   estado: string;
   /** "YYYY-MM-DD" */
   fecha: string;
@@ -1417,6 +1421,8 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
     inventario: {},
     facturado: 0,
     ocTotal: 0,
+    facturadoNeto: null,
+    ingresadoNeto: null,
     estado: "",
     fecha: "",
     pedidas: 0,
@@ -1426,10 +1432,16 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
   await Promise.all([
     (async () => {
       try {
-        const d = await llamar<{ documents?: { documentType?: string; total?: number | string }[] }>(
-          `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`
-        );
-        for (const x of d.documents ?? []) {
+        const d = await llamar<{
+          documents?: {
+            documentType?: string;
+            documentNumber?: number | string;
+            provider?: string;
+            total?: number | string;
+          }[];
+        }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`);
+        const docs = d.documents ?? [];
+        for (const x of docs) {
           const total = Math.abs(Number(x.total) || 0);
           if (/^NC|nota de cr/i.test(x.documentType ?? "")) {
             res.notasCredito++;
@@ -1439,6 +1451,37 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
             res.facturado += total;
           }
         }
+        // Neto de cada documento (Purchase/Get: amountBeforeTaxes + amountExempt).
+        if (docs.length > 0) {
+          let neto = 0;
+          let ok = true;
+          await Promise.all(
+            docs.slice(0, 10).map(async (x) => {
+              try {
+                const g = await llamar<{
+                  data?: { amountBeforeTaxes?: number; amountExempt?: number };
+                  amountBeforeTaxes?: number;
+                  amountExempt?: number;
+                }>(
+                  `/api/Purchase/Get?Provider=${encodeURIComponent(x.provider ?? "")}&DocumentType=${encodeURIComponent(x.documentType ?? "")}&Number=${encodeURIComponent(String(x.documentNumber ?? ""))}`
+                );
+                const b = g.data ?? g;
+                if (typeof b.amountBeforeTaxes !== "number") {
+                  ok = false;
+                  return;
+                }
+                const n = b.amountBeforeTaxes + (Number(b.amountExempt) || 0);
+                neto += /^NC|nota de cr/i.test(x.documentType ?? "") ? -Math.abs(n) : n;
+              } catch {
+                ok = false;
+              }
+            })
+          );
+          if (ok) res.facturadoNeto = neto;
+          else completo = false;
+        } else {
+          res.facturadoNeto = 0;
+        }
       } catch {
         completo = false;
       }
@@ -1446,14 +1489,46 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
     (async () => {
       try {
         const d = await llamar<{
-          receptionDocumentList?: { inventoryDocumentList?: { docTypeInv?: string }[] }[];
+          receptionDocumentList?: {
+            inventoryDocumentList?: { docTypeInv?: string; numberDocInv?: string; fiscalYear?: string }[];
+          }[];
         }>(`/api/PurchaseOrder/GetReceptionDocuments?Number=${numero}`);
+        const ingresos: { tipo: string; numero: string; anio: string }[] = [];
         for (const rc of d.receptionDocumentList ?? []) {
           for (const x of rc.inventoryDocumentList ?? []) {
             const t = x.docTypeInv ?? "";
             if (t) res.inventario[t] = (res.inventario[t] ?? 0) + 1;
+            if ((t === "PE" || t === "PE_CD") && x.numberDocInv && x.fiscalYear) {
+              ingresos.push({ tipo: t, numero: x.numberDocInv, anio: x.fiscalYear });
+            }
           }
         }
+        // Neto ingresado: cantidad × precio de las líneas de cada PE / PE_CD.
+        let neto = 0;
+        let ok = true;
+        await Promise.all(
+          ingresos.slice(0, 12).map(async (r) => {
+            try {
+              const g = await llamar<{
+                stockLoadOutputData?: { details?: { count?: number; price?: number }[] } | null;
+              }>(
+                `/api/Inventory/GetDocument?DocumentTypeId=${encodeURIComponent(r.tipo)}&Folio=${encodeURIComponent(r.numero)}&FiscalYear=${encodeURIComponent(r.anio)}`
+              );
+              const s = g.stockLoadOutputData;
+              if (!s) {
+                ok = false;
+                return;
+              }
+              neto += Math.round(
+                (s.details ?? []).reduce((a, x) => a + (Number(x.count) || 0) * (Number(x.price) || 0), 0)
+              );
+            } catch {
+              ok = false;
+            }
+          })
+        );
+        if (ok) res.ingresadoNeto = neto;
+        else completo = false;
       } catch {
         completo = false;
       }
