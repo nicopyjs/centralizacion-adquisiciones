@@ -7059,7 +7059,7 @@ function Detalle({
                                     : "bg-amber-100 text-amber-900 ring-amber-600"
                                 }`}
                               >
-                                {diferenciaFactura(d) === null ? "✓" : "⚠"} OC-FAC {difConSigno(d.facturado - d.ocTotal)}
+                                {diferenciaFactura(d) === null ? "✓" : "⚠"} OC-FA {difConSigno(d.facturado - d.ocTotal)}
                               </span>
                             )}
                             {diferenciaIngreso(d) !== null && (
@@ -7071,7 +7071,7 @@ function Detalle({
                                     : "bg-amber-100 text-amber-900 ring-amber-600"
                                 }`}
                               >
-                                {diferenciaIngreso(d) === 0 ? "✓" : "⚠"} FAC-PE {difConSigno(diferenciaIngreso(d) ?? 0)}
+                                {diferenciaIngreso(d) === 0 ? "✓" : "⚠"} FA-PE {difConSigno(diferenciaIngreso(d) ?? 0)}
                               </span>
                             )}
                             {d.notasCredito > 0 && (
