@@ -47,11 +47,30 @@ type DocsOC = {
   inventario: Record<string, number>;
   facturado: number;
   ocTotal: number;
+  facturadoNeto: number | null;
+  ingresadoNeto: number | null;
   estado: string;
   fecha: string;
   pedidas: number;
   recibidas: number;
 };
+
+/** Diferencia con signo, lista para mostrar: "+$4", "−$1.000" o "$0". */
+function difConSigno(n: number): string {
+  if (n === 0) return "$0";
+  return `${n > 0 ? "+" : "−"}$${Math.abs(Math.round(n)).toLocaleString("es-CL")}`;
+}
+
+/**
+ * Cuánto se aparta el neto facturado del neto ingresado a bodega (PE y PE_CD);
+ * null si no se puede comparar todavía. 0 si calza (se tolera el redondeo).
+ */
+function diferenciaIngreso(d: DocsOC): number | null {
+  if (d.facturas === 0 || d.facturadoNeto === null || d.ingresadoNeto === null) return null;
+  if ((d.inventario.PE ?? 0) + (d.inventario.PE_CD ?? 0) === 0) return null;
+  const dif = d.facturadoNeto - d.ingresadoNeto;
+  return Math.abs(dif) > Math.max(10, Math.abs(d.facturadoNeto) * 0.005) ? dif : 0;
+}
 
 /**
  * Cuánto se aparta lo facturado del total de la OC (con IVA); null si calza.
@@ -6973,14 +6992,26 @@ function Detalle({
                             )}
                             {d.facturas > 0 && d.ocTotal > 0 && (
                               <span
-                                title="Total con IVA facturado contra el total con IVA de la OC"
+                                title={`Total con IVA facturado menos total con IVA de la OC (${clp(d.facturado)} − ${clp(d.ocTotal)}). Positivo: se facturó de más.`}
                                 className={`${chip} ${
                                   diferenciaFactura(d) === null
                                     ? si
                                     : "bg-amber-100 text-amber-900 ring-amber-600"
                                 }`}
                               >
-                                {diferenciaFactura(d) === null ? "✓" : "⚠"} Facturado {clp(d.facturado)} de {clp(d.ocTotal)}
+                                {diferenciaFactura(d) === null ? "✓" : "⚠"} Dif. OC–Factura {difConSigno(d.facturado - d.ocTotal)}
+                              </span>
+                            )}
+                            {diferenciaIngreso(d) !== null && (
+                              <span
+                                title={`Neto facturado menos neto ingresado a bodega (${clp(d.facturadoNeto ?? 0)} − ${clp(d.ingresadoNeto ?? 0)}). Positivo: se facturó más de lo ingresado.`}
+                                className={`${chip} ${
+                                  diferenciaIngreso(d) === 0
+                                    ? si
+                                    : "bg-amber-100 text-amber-900 ring-amber-600"
+                                }`}
+                              >
+                                {diferenciaIngreso(d) === 0 ? "✓" : "⚠"} Dif. Factura–PE {difConSigno(diferenciaIngreso(d) ?? 0)}
                               </span>
                             )}
                             {d.notasCredito > 0 && (
