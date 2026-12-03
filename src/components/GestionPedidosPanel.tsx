@@ -3816,6 +3816,8 @@ const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
 
 type DetalleOCUI = {
   numero: number;
+  clasificador1: string;
+  clasificador2: string;
   estado: string;
   proveedor: string;
   rut: string;
@@ -3843,6 +3845,8 @@ type DetalleOCUI = {
     bodega: string;
     anio: string;
     comprobante: string;
+    voucherType: string;
+    voucherNumber: string;
     fecha: string;
     monto: number | null;
   }[];
@@ -3854,8 +3858,170 @@ type DetalleOCUI = {
     neto: number | null;
     iva: number | null;
     fecha: string;
+    rutProveedor: string;
   }[];
 };
+
+type ComprobanteUI = {
+  tipo: string;
+  numero: string;
+  fecha: string;
+  comentario: string;
+  lineas: { linea: number; cuenta: string; nombre: string; debe: number; haber: number; glosa: string }[];
+  totalDebe: number;
+  totalHaber: number;
+};
+
+/** Comprobante contable de solo lectura (parte de entrada o factura), sobre el detalle de la OC. */
+function DialogoComprobante({
+  titulo,
+  consulta,
+  onCerrar,
+}: {
+  titulo: string;
+  consulta: string;
+  onCerrar: () => void;
+}) {
+  const [datos, setDatos] = useState<ComprobanteUI | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const caja = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let vigente = true;
+    fetch(`/api/pedidos/comprobante?${consulta}`)
+      .then(async (res) => {
+        const d = await res.json().catch(() => ({}));
+        if (!vigente) return;
+        if (!res.ok) setError(d.error || "No se pudo leer el comprobante.");
+        else setDatos(d.comprobante as ComprobanteUI);
+      })
+      .catch(() => vigente && setError("No se pudo conectar. Reintenta."));
+    caja.current?.focus();
+    return () => {
+      vigente = false;
+    };
+  }, [consulta]);
+
+  const fechaCL = (f: string) => (f ? f.split("-").reverse().join("-") : "—");
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] grid place-items-center bg-primary/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCerrar();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onCerrar();
+        }
+      }}
+    >
+      <div
+        ref={caja}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Comprobante contable de ${titulo}`}
+        className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
+            Comprobante contable
+            <span className="ml-2 text-xs font-semibold normal-case tracking-normal text-muted-foreground">
+              {titulo}
+            </span>
+          </h3>
+          <button
+            type="button"
+            onClick={onCerrar}
+            aria-label="Cerrar"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+          >
+            ✕
+          </button>
+        </div>
+
+        {error ? (
+          <p role="alert" className="mt-4 text-sm font-semibold text-destructive">
+            {error}
+          </p>
+        ) : !datos ? (
+          <p className="mt-6 text-sm text-muted-foreground">Consultando Defontana…</p>
+        ) : (
+          <div className="mt-3 space-y-3 text-sm text-card-foreground">
+            <dl className="grid grid-cols-3 gap-3">
+              <div>
+                <dt className={labelClass}>Comprobante</dt>
+                <dd className="font-semibold">{datos.tipo}</dd>
+              </div>
+              <div>
+                <dt className={labelClass}>Número</dt>
+                <dd className="font-semibold tabular-nums">{datos.numero}</dd>
+              </div>
+              <div>
+                <dt className={labelClass}>Fecha</dt>
+                <dd className="font-semibold tabular-nums">{fechaCL(datos.fecha)}</dd>
+              </div>
+            </dl>
+            {datos.comentario && (
+              <div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
+                <p className={labelClass}>Comentario</p>
+                <p className="break-words">{datos.comentario}</p>
+              </div>
+            )}
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2">Línea</th>
+                    <th className="px-3 py-2">Cuenta</th>
+                    <th className="px-3 py-2 text-right">Debe $</th>
+                    <th className="px-3 py-2 text-right">Haber $</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {datos.lineas.map((l) => (
+                    <tr key={l.linea}>
+                      <td className="px-3 py-2 tabular-nums">{l.linea}</td>
+                      <td className="px-3 py-2">
+                        <span className="font-semibold">{l.nombre || l.cuenta}</span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {l.nombre ? l.cuenta : ""}
+                          {l.glosa ? `${l.nombre ? " · " : ""}${l.glosa}` : ""}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">{clp(l.debe)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{clp(l.haber)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-muted/40 font-bold">
+                  <tr>
+                    <td className="px-3 py-2" colSpan={2}>
+                      Total
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{clp(datos.totalDebe)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{clp(datos.totalHaber)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={onCerrar}
+            className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-4 text-sm font-semibold text-primary shadow-sm hover:bg-muted"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Datos completos de una OC de Defontana: cabecera, líneas recibidas y documentos relacionados. */
 type PendienteHoy = {
@@ -4098,6 +4264,7 @@ function DialogoQueHacer({
 function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }) {
   const [datos, setDatos] = useState<DetalleOCUI | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [comprobante, setComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
   const caja = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -4173,6 +4340,8 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                   ["Fecha de emisión", fecha(datos.fecha)],
                   ["Centro de negocio", datos.centro || "—"],
                   ["Recepcionado", `${totalRecibido} de ${totalPedido} unid.`],
+                  ["Clasificador 1", datos.clasificador1 || "—"],
+                  ["Clasificador 2", datos.clasificador2 || "—"],
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
@@ -4254,32 +4423,45 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                   <table className="w-full text-sm">
                     <thead className="bg-muted/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                       <tr>
-                        <th className="px-3 py-2">Recepción</th>
-                        <th className="px-3 py-2">Documento de inventario</th>
+                        <th className="px-3 py-2">Documento</th>
                         <th className="px-3 py-2">N°</th>
+                        <th className="px-3 py-2">Documento de inventario</th>
+                        <th className="px-3 py-2">Recepción N°</th>
                         <th className="px-3 py-2">Fecha</th>
                         <th className="px-3 py-2">Bodega</th>
                         <th className="px-3 py-2 text-right">Monto</th>
-                        <th className="px-3 py-2">Comprobante</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {datos.recepciones.map((r, i) => (
                         <tr key={`${r.recepcion}-${r.tipo}-${r.numero}-${i}`}>
-                          <td className="px-3 py-2 font-semibold tabular-nums">{r.recepcion}</td>
-                          <td className="px-3 py-2">
-                            {r.tipoNombre}
-                            {r.tipo && r.tipoNombre !== r.tipo && (
-                              <span className="ml-1 text-[11px] text-muted-foreground">({r.tipo})</span>
+                          <td className="px-3 py-2">{r.tipo || "—"}</td>
+                          <td className="px-3 py-2 font-semibold tabular-nums">
+                            {r.numero && r.voucherType && r.voucherNumber && r.anio ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setComprobante({
+                                    titulo: `${r.tipo} ${r.numero}`,
+                                    consulta: `tipo=${encodeURIComponent(r.voucherType)}&numero=${encodeURIComponent(r.voucherNumber)}&anio=${encodeURIComponent(r.anio)}`,
+                                  })
+                                }
+                                title="Ver comprobante contable"
+                                className="font-bold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                              >
+                                {r.numero}
+                              </button>
+                            ) : (
+                              r.numero || "—"
                             )}
                           </td>
-                          <td className="px-3 py-2 font-semibold tabular-nums">{r.numero || "—"}</td>
+                          <td className="px-3 py-2">{r.tipoNombre}</td>
+                          <td className="px-3 py-2 font-semibold tabular-nums">{r.recepcion}</td>
                           <td className="px-3 py-2 tabular-nums">{r.fecha ? fecha(r.fecha) : "—"}</td>
                           <td className="px-3 py-2">{r.bodega || "—"}</td>
                           <td className="px-3 py-2 text-right font-semibold tabular-nums">
                             {r.monto !== null && r.monto > 0 ? clp(r.monto) : "—"}
                           </td>
-                          <td className="px-3 py-2 text-muted-foreground">{r.comprobante || "—"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -4312,7 +4494,25 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                       {datos.documentos.map((d, i) => (
                         <tr key={`${d.tipo}-${d.numero}-${i}`}>
                           <td className="px-3 py-2">{d.tipo || "—"}</td>
-                          <td className="px-3 py-2 font-semibold tabular-nums">{d.numero || "—"}</td>
+                          <td className="px-3 py-2 font-semibold tabular-nums">
+                            {d.numero && d.rutProveedor && d.fecha ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setComprobante({
+                                    titulo: `${d.tipo} ${d.numero}`,
+                                    consulta: `rut=${encodeURIComponent(d.rutProveedor)}&documento=${encodeURIComponent(d.numero)}&fecha=${encodeURIComponent(d.fecha)}`,
+                                  })
+                                }
+                                title="Ver comprobante contable"
+                                className="font-bold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                              >
+                                {d.numero}
+                              </button>
+                            ) : (
+                              d.numero || "—"
+                            )}
+                          </td>
                           <td className="px-3 py-2">{d.proveedor || "—"}</td>
                           <td className="px-3 py-2 tabular-nums">{fecha(d.fecha)}</td>
                           <td className="px-3 py-2 text-right font-semibold tabular-nums">
@@ -4342,6 +4542,13 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
           </button>
         </div>
       </div>
+      {comprobante && (
+        <DialogoComprobante
+          titulo={comprobante.titulo}
+          consulta={comprobante.consulta}
+          onCerrar={() => setComprobante(null)}
+        />
+      )}
     </div>
   );
 }
