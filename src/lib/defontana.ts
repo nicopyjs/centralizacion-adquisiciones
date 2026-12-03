@@ -9,6 +9,8 @@
  *                         hay que pedirla explícitamente.
  */
 
+import { CLASIFICADORES_1, CLASIFICADORES_2 } from "@/lib/clasificadores";
+
 export type Ambiente = "pruebas" | "produccion";
 
 export function ambienteDefontana(): Ambiente {
@@ -681,6 +683,9 @@ export async function recepcionarOC(
 
 export type DetalleOC = {
   numero: number;
+  /** Clasificadores de la OC ("02 PST - Correctivos"); "" si no los tiene. */
+  clasificador1: string;
+  clasificador2: string;
   estado: string;
   proveedor: string;
   rut: string;
@@ -712,6 +717,9 @@ export type DetalleOC = {
     bodega: string;
     anio: string;
     comprobante: string;
+    /** Comprobante contable del documento de inventario (para abrirlo en pantalla). */
+    voucherType: string;
+    voucherNumber: string;
     /** "YYYY-MM-DD" del documento de inventario ("" si no se pudo leer). */
     fecha: string;
     /** Suma de cantidad × precio de sus líneas; null si no se pudo leer. */
@@ -728,6 +736,8 @@ export type DetalleOC = {
     neto: number | null;
     iva: number | null;
     fecha: string;
+    /** RUT del proveedor, para ubicar el comprobante contable de la factura. */
+    rutProveedor: string;
   }[];
 };
 
@@ -745,6 +755,7 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
       emissionState?: string;
       emissionDate?: string;
       comment?: string | null;
+      customFields?: { name?: string; value?: string }[] | null;
       amountBeforeTaxes?: number;
       amoutExempt?: number;
       taxes?: number;
@@ -823,6 +834,7 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
           neto,
           iva,
           fecha: (x.emissionDate ?? x.entryDate ?? "").slice(0, 10),
+          rutProveedor: x.provider ?? "",
         };
       })
     );
@@ -860,6 +872,8 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
         bodega: x.storageID ?? "",
         anio: x.fiscalYear ?? "",
         comprobante: x.voucherType ? `${x.voucherType} ${x.voucherNumber ?? ""}`.trim() : "",
+        voucherType: x.voucherType ?? "",
+        voucherNumber: x.voucherNumber ?? "",
         fecha: "",
         monto: null as number | null,
       }))
@@ -893,8 +907,17 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
     // sin recepciones
   }
 
+  const clasificadorDe = (nombre: RegExp, lista: readonly string[]) => {
+    const v = (o.customFields ?? []).find((c) => nombre.test((c.name ?? "").trim()))?.value?.trim() ?? "";
+    if (!v) return "";
+    const clave = v.replace(/\s+/g, "").toUpperCase();
+    return lista.find((x) => clasificadorOC(x).toUpperCase() === clave) ?? v;
+  };
+
   return {
     numero,
+    clasificador1: clasificadorDe(/^clasificador\s*1$/i, CLASIFICADORES_1),
+    clasificador2: clasificadorDe(/^clasificador\s*2$/i, CLASIFICADORES_2),
     estado: estadoTextoOC(o),
     proveedor: o.providerInfo?.name ?? "",
     rut: formatearRut(o.providerInfo?.legalCode ?? ""),
@@ -919,6 +942,121 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
     recepciones,
     documentos,
   };
+}
+
+export type ComprobanteContable = {
+  tipo: string;
+  numero: string;
+  /** "YYYY-MM-DD" */
+  fecha: string;
+  comentario: string;
+  lineas: { linea: number; cuenta: string; nombre: string; debe: number; haber: number; glosa: string }[];
+  totalDebe: number;
+  totalHaber: number;
+};
+
+let planCuentas: { en: number; nombres: Map<string, string> } | null = null;
+
+/** Nombre de cada cuenta contable (GetAccountPlan, árbol aplanado); se guarda 1 hora. */
+async function nombresDeCuentas(): Promise<Map<string, string>> {
+  if (planCuentas && Date.now() - planCuentas.en < 3_600_000) return planCuentas.nombres;
+  type Nodo = { code?: string; description?: string; childs?: Nodo[] | null };
+  const nombres = new Map<string, string>();
+  try {
+    const r = await llamar<{ items?: Nodo[] }>("/api/Accounting/GetAccountPlan");
+    const recorrer = (ns: Nodo[] | null | undefined) => {
+      for (const n of ns ?? []) {
+        if (n.code) nombres.set(n.code, (n.description ?? "").trim());
+        recorrer(n.childs);
+      }
+    };
+    recorrer(r.items);
+    planCuentas = { en: Date.now(), nombres };
+  } catch {
+    // sin nombres: se muestra solo el código de la cuenta
+  }
+  return nombres;
+}
+
+/** Comprobante contable (solo lectura): cabecera y líneas con el nombre de cada cuenta. */
+export async function comprobanteContable(
+  tipo: string,
+  numero: number,
+  anio: number
+): Promise<ComprobanteContable | null> {
+  const [v, cuentas] = await Promise.all([
+    llamar<{
+      success?: boolean;
+      header?: { voucherType?: string; number?: number; date?: string; comment?: string | null } | null;
+      detail?:
+        | { detailLine: number; accountCode?: string; debit?: number; credit?: number; comment?: string | null }[]
+        | null;
+    }>(
+      `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(tipo)}&Number=${numero}&FiscalYear=${anio}&Isopening=false`
+    ),
+    nombresDeCuentas(),
+  ]);
+  if (!v.header) return null;
+  const lineas = (v.detail ?? []).map((d) => ({
+    linea: d.detailLine,
+    cuenta: d.accountCode ?? "",
+    nombre: cuentas.get(d.accountCode ?? "") ?? "",
+    debe: Number(d.debit) || 0,
+    haber: Number(d.credit) || 0,
+    glosa: (d.comment ?? "").trim(),
+  }));
+  return {
+    tipo: v.header.voucherType ?? tipo,
+    numero: String(v.header.number ?? numero),
+    fecha: (v.header.date ?? "").slice(0, 10),
+    comentario: (v.header.comment ?? "").trim(),
+    lineas,
+    totalDebe: lineas.reduce((a, l) => a + l.debe, 0),
+    totalHaber: lineas.reduce((a, l) => a + l.haber, 0),
+  };
+}
+
+/**
+ * Comprobante contable de una factura de compra. Purchase/Get no lo trae: sale
+ * de Purchase/List del día de emisión (voucherTypeId, voucherNumber, fiscalYear;
+ * verificado en replapi con la FCA 1871104 → Cpra_FCA 261100348).
+ */
+export async function comprobanteDeFactura(
+  rutProveedor: string,
+  numeroDoc: string,
+  fecha: string
+): Promise<{ tipo: string; numero: number; anio: number } | null> {
+  const dia = fecha.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
+  const limpio = (s: string) => s.replace(/\.0$/, "").trim();
+  for (let pagina = 0; pagina < 5; pagina++) {
+    const l = await llamar<{
+      data?: {
+        data?: {
+          providerLegalCode?: string;
+          providerId?: string;
+          documentNumber?: string | number;
+          voucherTypeId?: string;
+          voucherNumber?: number | string;
+          fiscalYear?: string | number;
+        }[];
+        recordsTotal?: number;
+      } | null;
+    }>(
+      `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${dia}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
+    );
+    const filas = l.data?.data ?? [];
+    const m = filas.find(
+      (f) =>
+        limpio(String(f.documentNumber ?? "")) === limpio(numeroDoc) &&
+        (f.providerLegalCode === rutProveedor || f.providerId === rutProveedor)
+    );
+    if (m?.voucherTypeId && Number(m.voucherNumber)) {
+      return { tipo: m.voucherTypeId, numero: Number(m.voucherNumber), anio: Number(m.fiscalYear) || Number(dia.slice(0, 4)) };
+    }
+    if ((pagina + 1) * 100 >= (l.data?.recordsTotal ?? filas.length)) break;
+  }
+  return null;
 }
 
 export type OCListada = {
