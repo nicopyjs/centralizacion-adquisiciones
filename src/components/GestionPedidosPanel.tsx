@@ -3484,7 +3484,7 @@ function DialogoAsociarOC({
   pedidoId: string;
   items: PedidoItem[];
   onCerrar: () => void;
-  onGuardado: (oc: string) => void;
+  onGuardado: (oc: string, filas: number[]) => void;
 }) {
   const caja = useRef<HTMLDivElement>(null);
   const [proveedor, setProveedor] = useState("");
@@ -3590,21 +3590,25 @@ function DialogoAsociarOC({
       ? items.filter((i) => !infoActual.codigos.includes(i.codigo))
       : [];
   const yaAsociadas = items.filter((i) => i.ocAsociada);
-  const puedeGuardar =
+  const sePuede =
     infoActual?.estado === "ok" &&
     infoActual.asociable &&
     !infoActual.otroPedido &&
-    faltan.length === 0 &&
     !enviando;
+  const puedeGuardar = sePuede && faltan.length === 0;
+  // Los que sí están en la OC, cuando faltan algunos: se pueden asociar solo esos.
+  const enLaOC =
+    infoActual?.estado === "ok" ? items.filter((i) => infoActual.codigos.includes(i.codigo)) : [];
+  const puedeParcial = sePuede && faltan.length > 0 && enLaOC.length > 0;
 
-  async function guardar(oc: string) {
+  async function guardar(oc: string, lista: typeof items = items) {
     setEnviando(true);
     setError(null);
     try {
       const res = await fetch("/api/pedidos/oc", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pedidoId, oc, filas: items.map((i) => i.fila) }),
+        body: JSON.stringify({ pedidoId, oc, filas: lista.map((i) => i.fila) }),
       });
       if (res.status === 401) {
         window.location.reload();
@@ -3612,7 +3616,7 @@ function DialogoAsociarOC({
       }
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "No se pudo asociar la OC.");
-      onGuardado(oc);
+      onGuardado(oc, lista.map((i) => i.fila));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error de red.");
     } finally {
@@ -3785,6 +3789,7 @@ function DialogoAsociarOC({
             {faltan.length > 0 && (
               <p role="alert" className="mt-1 text-xs font-semibold text-destructive">
                 La OC no incluye: {faltan.map((i) => `«${i.nombre}»`).join(", ")}.
+                {puedeParcial && " Puedes asociar solo los que sí están en la OC."}
               </p>
             )}
           </>
@@ -3822,6 +3827,15 @@ function DialogoAsociarOC({
           >
             {enviando ? "Asociando…" : "Asociar OC"}
           </button>
+          {puedeParcial && (
+            <button
+              type="button"
+              onClick={() => void guardar(numero, enLaOC)}
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-sm font-bold text-accent-foreground shadow-sm hover:bg-accent-hover"
+            >
+              Asociar solo los {enLaOC.length} que están en la OC
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -6568,12 +6582,9 @@ function Detalle({
           pedidoId={pedido.pedidoId}
           items={sinOC}
           onCerrar={() => setAsociando(false)}
-          onGuardado={(oc) => {
+          onGuardado={(oc, filas) => {
             setAsociando(false);
-            onOcAsociada(
-              sinOC.map((i) => i.fila),
-              oc
-            );
+            onOcAsociada(filas, oc);
           }}
         />
       )}
