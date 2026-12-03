@@ -4332,7 +4332,7 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
           <p className="mt-6 text-sm text-muted-foreground">Consultando Defontana…</p>
         ) : (
           <div className="mt-3 space-y-4 text-sm text-card-foreground">
-            <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+            <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[1fr_1fr_auto]">
               {(
                 [
                   ["Proveedor", datos.proveedor || "—"],
@@ -4340,8 +4340,6 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                   ["Fecha de emisión", fecha(datos.fecha)],
                   ["Centro de negocio", datos.centro || "—"],
                   ["Recepcionado", `${totalRecibido} de ${totalPedido} unid.`],
-                  ["Clasificador 1", datos.clasificador1 || "—"],
-                  ["Clasificador 2", datos.clasificador2 || "—"],
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
@@ -4349,7 +4347,17 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                   <dd className="font-semibold">{v}</dd>
                 </div>
               ))}
-              <div className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 sm:col-span-2">
+              <div className="space-y-2 rounded-lg border border-border px-4 py-3 sm:col-start-3 sm:row-start-1 sm:row-span-3 sm:min-w-56">
+                <div>
+                  <dt className={labelClass}>Clasificador 1</dt>
+                  <dd className="font-semibold">{datos.clasificador1 || "—"}</dd>
+                </div>
+                <div>
+                  <dt className={labelClass}>Clasificador 2</dt>
+                  <dd className="font-semibold">{datos.clasificador2 || "—"}</dd>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 sm:col-span-3">
                 <div>
                   <dt className={labelClass}>Neto</dt>
                   <dd className="font-semibold tabular-nums">{clp(datos.neto)}</dd>
@@ -4364,7 +4372,7 @@ function DialogoDetalleOC({ oc, onCerrar }: { oc: string; onCerrar: () => void }
                 </div>
               </div>
               {datos.comentario && (
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-3">
                   <dt className={labelClass}>Comentario</dt>
                   <dd>{datos.comentario}</dd>
                 </div>
