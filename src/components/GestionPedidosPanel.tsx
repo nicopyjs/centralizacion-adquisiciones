@@ -53,7 +53,22 @@ type DocsOC = {
   fecha: string;
   pedidas: number;
   recibidas: number;
+  lineas?: Record<string, { pedida: number; recibida: number }>;
 };
+
+/**
+ * Cuánto llegó de un artículo según su OC (lo que Defontana tiene recibido);
+ * null si la OC no trae ese artículo.
+ */
+function llegadaEnOC(
+  d: DocsOC | undefined,
+  codigo: string
+): { pedida: number; recibida: number; estado: "completo" | "parcial" | "falta" } | null {
+  const l = d?.lineas?.[codigo];
+  if (!l || l.pedida <= 0) return null;
+  const estado = l.recibida >= l.pedida ? "completo" : l.recibida > 0 ? "parcial" : "falta";
+  return { ...l, estado };
+}
 
 /** Diferencia con signo, lista para mostrar: "+$4", "−$1.000" o "$0". */
 function difConSigno(n: number): string {
@@ -6647,6 +6662,7 @@ function Detalle({
                         ? "bg-[#fcd7a8]"
                         : "";
               const infoOC = it.ocAsociada ? ocInfos[it.ocAsociada] : undefined;
+              const llegada = it.ocAsociada ? llegadaEnOC(docsPorOC[it.ocAsociada], it.codigo) : null;
               const dato = "font-semibold text-card-foreground";
               return (
                 <Fragment key={it.fila}>
@@ -6975,7 +6991,11 @@ function Detalle({
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
                     <p
-                      className={`flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md px-3 py-1 text-xs uppercase tracking-wide text-slate-800 ${colorEstadoOC(infoOC?.estado)}`}
+                      className={`flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-md px-3 py-1 text-xs uppercase tracking-wide text-slate-800 ${
+                        llegada?.estado === "completo"
+                          ? colorEstadoOC("Completamente Recepcionado")
+                          : colorEstadoOC(infoOC?.estado)
+                      }`}
                     >
                       <span>
                         Proveedor:{" "}
@@ -7018,6 +7038,24 @@ function Detalle({
                       {infoOC?.estado && (
                         <span>
                           Estado: <span className={dato}>{infoOC.estado}</span>
+                        </span>
+                      )}
+                      {llegada && (
+                        <span
+                          title={`Este artículo en la OC ${it.ocAsociada}: ${llegada.recibida.toLocaleString("es-CL")} recibido de ${llegada.pedida.toLocaleString("es-CL")} pedido (según Defontana)`}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal ring-2 ${
+                            llegada.estado === "completo"
+                              ? "bg-white text-emerald-800 ring-emerald-700"
+                              : llegada.estado === "parcial"
+                                ? "bg-amber-100 text-amber-900 ring-amber-700"
+                                : "bg-red-100 text-red-800 ring-red-600"
+                          }`}
+                        >
+                          {llegada.estado === "completo"
+                            ? `✓ Llegó completo · ${llegada.recibida.toLocaleString("es-CL")} de ${llegada.pedida.toLocaleString("es-CL")}`
+                            : llegada.estado === "parcial"
+                              ? `⚠ Llegó parcial · ${llegada.recibida.toLocaleString("es-CL")} de ${llegada.pedida.toLocaleString("es-CL")}`
+                              : `⚠ Falta por llegar · 0 de ${llegada.pedida.toLocaleString("es-CL")}`}
                         </span>
                       )}
                       {docsPorOC[it.ocAsociada] && (() => {

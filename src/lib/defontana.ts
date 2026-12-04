@@ -1410,6 +1410,8 @@ export type ResumenDocsOC = {
   fecha: string;
   pedidas: number;
   recibidas: number;
+  /** Cantidad pedida y recibida de cada artículo de la OC, por código (suma si el código se repite). */
+  lineas: Record<string, { pedida: number; recibida: number }>;
 };
 
 /**
@@ -1431,6 +1433,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
     fecha: "",
     pedidas: 0,
     recibidas: 0,
+    lineas: {},
   };
   let completo = true;
   await Promise.all([
@@ -1546,7 +1549,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
             emissionState?: string;
             emissionDate?: string;
             amountTotal?: number;
-            purchaseOrderDetail?: { quantity?: number; receivedQuantity?: number }[];
+            purchaseOrderDetail?: { productId?: string; quantity?: number; receivedQuantity?: number }[];
           } | null;
         }>(`/api/PurchaseOrder/Get?Number=${numero}`);
         const o = r.purchaseOrderData;
@@ -1557,6 +1560,13 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
           for (const l of o.purchaseOrderDetail ?? []) {
             res.pedidas += Number(l.quantity) || 0;
             res.recibidas += Number(l.receivedQuantity) || 0;
+            const cod = (l.productId ?? "").trim();
+            if (cod) {
+              const a = res.lineas[cod] ?? { pedida: 0, recibida: 0 };
+              a.pedida += Number(l.quantity) || 0;
+              a.recibida += Number(l.receivedQuantity) || 0;
+              res.lineas[cod] = a;
+            }
           }
         }
       } catch {
