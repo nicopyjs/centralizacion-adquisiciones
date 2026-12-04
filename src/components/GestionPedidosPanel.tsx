@@ -4378,14 +4378,25 @@ function DialogoDetalleOC({
               </span>
             )}
           </h3>
-          <button
-            type="button"
-            onClick={onCerrar}
-            aria-label="Cerrar"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
-          >
-            ✕
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <a
+              href={`/api/pedidos/oc/pdf?numero=${encodeURIComponent(oc)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Abrir el PDF imprimible de la OC (para imprimir o descargar)"
+              className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-xs font-bold text-primary hover:bg-muted"
+            >
+              Generar PDF
+            </a>
+            <button
+              type="button"
+              onClick={onCerrar}
+              aria-label="Cerrar"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {error ? (
@@ -7022,6 +7033,19 @@ function Detalle({
                           </svg>
                           OC {it.ocAsociada} · Ver detalle
                         </button>
+                        <a
+                          href={`/api/pedidos/oc/pdf?numero=${encodeURIComponent(it.ocAsociada)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Abrir el PDF imprimible de la OC (para imprimir o descargar)"
+                          className="ml-2 inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-bold normal-case tracking-normal text-slate-800 shadow-sm ring-1 ring-slate-500 transition hover:bg-slate-100"
+                        >
+                          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                            <path d="M14 3v5h5M9 13h6M9 17h6" />
+                          </svg>
+                          PDF
+                        </a>
                         <button
                           type="button"
                           className="ml-2 text-xs text-red-600 underline"
