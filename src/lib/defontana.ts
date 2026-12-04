@@ -1392,6 +1392,21 @@ export async function crearArticulo(input: {
   throw new Error(`No se encontró un código libre para el prefijo ${prefijo}.`);
 }
 
+/**
+ * PDF imprimible de la OC tal como lo genera Defontana
+ * (PurchaseOrder/GetPurchaseOrderPDFDocumentBase64, el contenido llega en base64);
+ * null si no se pudo obtener.
+ */
+export async function pdfDeOC(numero: number): Promise<Buffer | null> {
+  const r = await llamar<{ success?: boolean; document?: string | null }>(
+    `/api/PurchaseOrder/GetPurchaseOrderPDFDocumentBase64?Number=${numero}`
+  );
+  if (!r.success || !r.document) return null;
+  const datos = Buffer.from(r.document, "base64");
+  // Un PDF real empieza con «%PDF»: si no, es un error disfrazado de documento.
+  return datos.subarray(0, 4).toString("latin1") === "%PDF" ? datos : null;
+}
+
 export type ResumenDocsOC = {
   facturas: number;
   notasCredito: number;

@@ -274,6 +274,7 @@ export async function POST(request: Request) {
           titulo: "Ya hay orden de compra para tu pedido",
           introCorreo: `Adquisiciones emitió la OC ${numero}${proveedorOC ? ` a ${proveedorOC}` : ""} para tu pedido. Abajo ves qué artículos cubre y cuándo se espera cada uno.`,
           conReporte: true,
+          pdfOC: numero,
         }
       );
     }
