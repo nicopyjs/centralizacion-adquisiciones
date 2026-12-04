@@ -4312,10 +4312,13 @@ function DialogoQueHacer({
 
 function DialogoDetalleOC({
   oc,
+  pedidoId,
   solo: soloInicial,
   onCerrar,
 }: {
   oc: string;
+  /** Pedido desde el que se abrió: el PDF se guarda y se lee de su carpeta de Drive. */
+  pedidoId?: string;
   /** Muestra solo las facturas o solo los movimientos de inventario (desde los chips de la franja). */
   solo?: "facturas" | "inventario";
   onCerrar: () => void;
@@ -4380,7 +4383,7 @@ function DialogoDetalleOC({
           </h3>
           <div className="flex shrink-0 items-center gap-2">
             <a
-              href={`/api/pedidos/oc/pdf?numero=${encodeURIComponent(oc)}`}
+              href={`/api/pedidos/oc/pdf?numero=${encodeURIComponent(oc)}${pedidoId ? `&pedido=${encodeURIComponent(pedidoId)}` : ""}`}
               target="_blank"
               rel="noopener noreferrer"
               title="Abrir el PDF imprimible de la OC (para imprimir o descargar)"
@@ -6031,7 +6034,7 @@ function Detalle({
   // OC asociadas a los artículos: se leen de Defontana (proveedor, fecha, estado).
   const [asociando, setAsociando] = useState(false);
   const [creandoOC, setCreandoOC] = useState(false);
-  const [verOC, setVerOC] = useState<{ oc: string; solo?: "facturas" | "inventario" } | null>(null);
+  const [verOC, setVerOC] = useState<{ oc: string; pedidoId?: string; solo?: "facturas" | "inventario" } | null>(null);
   const [ocInfos, setOcInfos] = useState<Record<string, InfoOC>>({});
   const ocsAsociadas = Array.from(
     new Set(pedido.items.map((i) => i.ocAsociada).filter(Boolean))
@@ -6587,7 +6590,9 @@ function Detalle({
         )}
       </div>
 
-      {verOC && <DialogoDetalleOC oc={verOC.oc} solo={verOC.solo} onCerrar={() => setVerOC(null)} />}
+      {verOC && (
+        <DialogoDetalleOC oc={verOC.oc} pedidoId={verOC.pedidoId} solo={verOC.solo} onCerrar={() => setVerOC(null)} />
+      )}
       {creandoOC && (
         <DialogoCrearOC
           pedido={pedido}
@@ -7023,7 +7028,7 @@ function Detalle({
                         OC:{" "}
                         <button
                           type="button"
-                          onClick={() => setVerOC({ oc: it.ocAsociada })}
+                          onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId })}
                           title="Ver los datos de la OC y sus documentos relacionados"
                           className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-0.5 text-xs font-bold normal-case tracking-normal text-white shadow-sm ring-1 ring-black/10 transition hover:brightness-110"
                         >
@@ -7034,10 +7039,10 @@ function Detalle({
                           OC {it.ocAsociada} · Ver detalle
                         </button>
                         <a
-                          href={`/api/pedidos/oc/pdf?numero=${encodeURIComponent(it.ocAsociada)}`}
+                          href={`/api/pedidos/oc/pdf?numero=${encodeURIComponent(it.ocAsociada)}&pedido=${encodeURIComponent(pedido.pedidoId)}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="Abrir el PDF imprimible de la OC (para imprimir o descargar)"
+                          title="Abrir el PDF de la OC: se guarda en la carpeta Drive del pedido y las próximas veces se abre ese archivo"
                           className="ml-2 inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-bold normal-case tracking-normal text-slate-800 shadow-sm ring-1 ring-slate-500 transition hover:bg-slate-100"
                         >
                           <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -7093,7 +7098,7 @@ function Detalle({
                             {d.facturas > 0 ? (
                               <button
                                 type="button"
-                                onClick={() => setVerOC({ oc: it.ocAsociada, solo: "facturas" })}
+                                onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId, solo: "facturas" })}
                                 title="Ver las facturas de la OC"
                                 className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
                               >
@@ -7123,7 +7128,7 @@ function Detalle({
                             {(d.inventario.PE_CD ?? 0) > 0 ? (
                               <button
                                 type="button"
-                                onClick={() => setVerOC({ oc: it.ocAsociada, solo: "inventario" })}
+                                onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId, solo: "inventario" })}
                                 title="Ver los movimientos de inventario (PE_CD) de la OC"
                                 className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
                               >
@@ -7135,7 +7140,7 @@ function Detalle({
                             {(d.inventario.PE ?? 0) > 0 && (
                               <button
                                 type="button"
-                                onClick={() => setVerOC({ oc: it.ocAsociada, solo: "inventario" })}
+                                onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId, solo: "inventario" })}
                                 title="Ver los movimientos de inventario (PE) de la OC"
                                 className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
                               >

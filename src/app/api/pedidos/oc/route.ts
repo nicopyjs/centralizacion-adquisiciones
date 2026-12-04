@@ -6,6 +6,7 @@ import {
   buscarOCsDeProveedor,
   recepcionOC,
 } from "@/lib/defontana";
+import { pdfDeOCDelPedido } from "@/lib/oc-pdf";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
 import {
   articulosSheetId,
@@ -265,6 +266,8 @@ export async function POST(request: Request) {
       })),
     ]);
     if (numero !== null) {
+      // El PDF de la OC queda guardado en la carpeta Drive del pedido (si falla, no importa).
+      const guardarPdf = pdfDeOCDelPedido(pedidoId, numero).catch(() => null);
       await avisarAlSolicitante(
         pedidoId,
         str(delPedido[0][3]),
@@ -277,6 +280,7 @@ export async function POST(request: Request) {
           pdfOC: numero,
         }
       );
+      await guardarPdf;
     }
     return NextResponse.json({ ok: true, oc: numero === null ? "" : String(numero), filas });
   } catch (err) {
