@@ -54,6 +54,51 @@ const POR_AREA: Record<Area, string[]> = {
 
 const DOMINIO = "@nebchile.cl";
 
+/**
+ * Pedidos que ve cada supervisor en «Pedidos del Área»: solo los que él mismo pidió
+ * (el nombre tal como está en la columna Solicitante de la hoja Pedidos; se comparan
+ * sin tildes ni mayúsculas, y una persona puede tener más de un nombre).
+ *
+ * Quien no está aquí, o está con "area", ve todos los pedidos de su área: cuentas
+ * compartidas, jefaturas y personas que aún no han pedido nada y cuyo nombre no se
+ * conoce. Al agregar a alguien a POR_AREA, ponerlo también aquí.
+ */
+const PROPIOS: Record<string, string[] | "area"> = {
+  cvidal: ["Constanza Belén Vidal Guerrero"],
+  hnanco: ["Helmer Raúl Ñanco Chuhuailao"],
+  jsanchez: ["Juan Francisco Sánchez Rojas"],
+  pjorquera: ["Pablo Benjamín Jorquera Sánchez"],
+  cesalamanca: ["César Esteban Salamanca Salazar"],
+  epenaloza: ["Esteban Andrés Peñaloza Sepulveda"],
+  "felipe.bustos": ["Felipe Sebastián Bustos Quezada"],
+  fmorales: ["Franco Ignacio Morales Caceres"],
+  iaraya: ["Ignacio Araya"],
+  fosorio: ["Fabian Esteban Osorio Cid"],
+  mmansilla: ["Miguel Angel Mansilla Caica"],
+  iguajardo: ["Ignacio Alberto Guajardo Palma"],
+  // Jefaturas y cuentas compartidas: ven toda el área.
+  nicolas: "area",
+  ercio: "area",
+  servicios: "area",
+  // Sin nombre conocido todavía (no han hecho pedidos): ven toda el área hasta completarlos.
+  cesar: "area",
+  atihista: "area",
+  vsantibanez: "area",
+  driquelme: "area",
+  ecardenas: "area",
+  torellana: "area",
+};
+
+/** Minúsculas y sin tildes ni espacios repetidos, para comparar nombres. */
+export function normNombre(v: string | null | undefined): string {
+  return (v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 function construir(): Map<string, Entrada> {
   const m = new Map<string, Entrada>();
   for (const [area, usuarios] of Object.entries(POR_AREA) as [Area, string[]][]) {
@@ -83,6 +128,24 @@ export function perfilDeEmail(email: string | null | undefined): PerfilUsuario |
   return e.perfil === "adquisiciones"
     ? { perfil: "adquisiciones", areas: [], admin: false }
     : { perfil: "supervisor", areas: e.areas, admin: false };
+}
+
+/**
+ * Nombres (normalizados) de los solicitantes cuyos pedidos puede ver este correo en
+ * «Pedidos del Área», o null si ve todos los de su área (admin, jefaturas, sin nombre).
+ */
+export function nombresPropios(email: string | null | undefined): Set<string> | null {
+  const u = perfilDeEmail(email);
+  if (!u || u.admin || u.perfil !== "supervisor") return null;
+  const local = (email ?? "").toLowerCase().replace(DOMINIO, "");
+  const nombres = PROPIOS[local];
+  if (!nombres || nombres === "area") return null;
+  return new Set(nombres.map(normNombre));
+}
+
+/** ¿El pedido de este solicitante lo ve quien tiene estos nombres propios (null = todos)? */
+export function esDeSolicitante(propios: Set<string> | null, solicitante: string): boolean {
+  return propios === null || propios.has(normNombre(solicitante));
 }
 
 /**
