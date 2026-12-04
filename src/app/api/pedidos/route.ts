@@ -12,7 +12,7 @@ import { CATEGORIAS_MATERIALES_MENORES } from "@/lib/materiales-menores";
 import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type LineaRecepcion, avisarAlSolicitante, resumenRecepcion } from "@/lib/avisos";
 import { getGoogleEmail, kCorreoPedido } from "@/lib/google-oauth";
-import { areasParaEnviar } from "@/lib/usuarios";
+import { areasParaEnviar, esDeSolicitante, nombresPropios } from "@/lib/usuarios";
 import { getSolicitantes } from "@/lib/solicitantes";
 import {
   appendRows,
@@ -416,6 +416,10 @@ export async function GET() {
       ? areaLabel(sesion.area).toLowerCase()
       : null;
   if (sesion.perfil !== "adquisiciones" && !soloArea) return noAutorizado();
+  // Un supervisor solo ve los pedidos que él mismo pidió (ver `PROPIOS` en usuarios.ts);
+  // las jefaturas, cuentas compartidas y el admin ven toda el área.
+  const propios =
+    sesion.perfil === "supervisor" ? nombresPropios(await getGoogleEmail()) : null;
 
   const sheetId = articulosSheetId();
   try {
@@ -508,7 +512,8 @@ export async function GET() {
     const pedidos = Array.from(porPedido.values())
       .filter(
         (p) =>
-          soloArea === null || p.area.trim().toLowerCase() === soloArea
+          (soloArea === null || p.area.trim().toLowerCase() === soloArea) &&
+          esDeSolicitante(propios, p.solicitante)
       )
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
 

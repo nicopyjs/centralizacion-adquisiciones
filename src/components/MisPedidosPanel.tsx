@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ChatPedido, { InsigniaChat, useChatNoLeidos } from "@/components/ChatPedido";
 import CorreoFaltante from "@/components/CorreoFaltante";
 import ReportarCorreo from "@/components/ReportarCorreo";
@@ -21,6 +21,8 @@ type PedidoItem = {
   /** Artículo anulado por Adquisiciones (no cuenta en el avance del pedido). */
   anulado?: boolean;
   motivoAnulacion?: string;
+  /** N° de la OC de Defontana asociada al artículo ("" si no tiene). */
+  ocAsociada?: string;
 };
 
 type Pedido = {
@@ -266,6 +268,100 @@ function EditorEtiquetas({
   );
 }
 
+/** Lo que el servidor entrega de una OC a un solicitante (sin montos). */
+type InfoOC = {
+  proveedor: string;
+  estado: string;
+  fecha: string;
+  facturas: number;
+  inventario: Record<string, number>;
+  lineas: Record<string, { pedida: number; recibida: number }>;
+};
+
+function colorEstadoOC(estado?: string): string {
+  switch (estado) {
+    case "Completamente Recepcionado":
+      return "border-[#15803d] bg-[#dcfce7]";
+    case "Parcialmente Recepcionado":
+      return "border-[#c2410c] bg-[#ffedd5]";
+    case "Aprobado":
+      return "border-[#1d4ed8] bg-[#dbeafe]";
+    case "Ingresado":
+      return "border-[#a16207] bg-[#fef9c3]";
+    case "Cerrado":
+      return "border-[#52525b] bg-[#e4e4e7]";
+    case "Anulado":
+      return "border-[#b91c1c] bg-[#fee2e2]";
+    default:
+      return "border-border bg-card";
+  }
+}
+
+/**
+ * Franja de la OC de un artículo, de solo lectura: proveedor, estado, cuánto de ese
+ * artículo llegó según la OC y si hay factura, parte de entrada (PE_CD / PE).
+ */
+function FranjaOC({ it, info }: { it: PedidoItem; info: InfoOC | null | undefined }) {
+  const chip = "rounded-full px-2 py-0.5 text-[11px] font-bold ring-1";
+  const si = "bg-white text-emerald-800 ring-emerald-600";
+  const no = "bg-white/60 text-slate-600 ring-slate-400";
+  const l = info?.lineas[it.codigo];
+  const llegada =
+    l && l.pedida > 0
+      ? { ...l, estado: l.recibida >= l.pedida ? "completo" : l.recibida > 0 ? "parcial" : "falta" }
+      : null;
+  const n = (x: number) => x.toLocaleString("es-CL");
+  return (
+    <p
+      className={`mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-2 px-3 py-1.5 text-xs text-slate-800 ${
+        llegada?.estado === "completo" ? colorEstadoOC("Completamente Recepcionado") : colorEstadoOC(info?.estado)
+      }`}
+    >
+      <span>
+        <span className="font-bold">OC {it.ocAsociada}</span>
+        {info === undefined ? " · consultando…" : info === null ? " · no disponible" : ""}
+      </span>
+      {info && (
+        <>
+          <span>
+            Proveedor: <span className="font-semibold">{info.proveedor || "—"}</span>
+          </span>
+          {info.fecha && <span>Fecha: <span className="font-semibold">{info.fecha.split("-").reverse().join("-")}</span></span>}
+          <span>
+            Estado: <span className="font-semibold">{info.estado}</span>
+          </span>
+          {llegada && (
+            <span
+              className={`${chip} ring-2 ${
+                llegada.estado === "completo"
+                  ? "bg-white text-emerald-800 ring-emerald-700"
+                  : llegada.estado === "parcial"
+                    ? "bg-amber-100 text-amber-900 ring-amber-700"
+                    : "bg-red-100 text-red-800 ring-red-600"
+              }`}
+            >
+              {llegada.estado === "completo"
+                ? `✓ Llegó completo · ${n(llegada.recibida)} de ${n(llegada.pedida)}`
+                : llegada.estado === "parcial"
+                  ? `⚠ Llegó parcial · ${n(llegada.recibida)} de ${n(llegada.pedida)}`
+                  : `⚠ Falta por llegar · 0 de ${n(llegada.pedida)}`}
+            </span>
+          )}
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className={`${chip} ${info.facturas > 0 ? si : no}`}>
+              {info.facturas > 0 ? `✓ ${info.facturas} factura${info.facturas > 1 ? "s" : ""}` : "Sin factura"}
+            </span>
+            <span className={`${chip} ${(info.inventario.PE_CD ?? 0) > 0 ? si : no}`}>
+              {(info.inventario.PE_CD ?? 0) > 0 ? `✓ ${info.inventario.PE_CD} PE_CD` : "Sin PE_CD"}
+            </span>
+            {(info.inventario.PE ?? 0) > 0 && <span className={`${chip} ${si}`}>✓ {info.inventario.PE} PE</span>}
+          </span>
+        </>
+      )}
+    </p>
+  );
+}
+
 function Dato({
   label,
   children,
@@ -312,6 +408,9 @@ export default function MisPedidosPanel() {
   const [visibles, setVisibles] = useState(POR_PAGINA);
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
   const [noLeidos, refrescarNoLeidos] = useChatNoLeidos();
+  // Estado de las OC de los pedidos abiertos (undefined = aún no se pide, null = no disponible).
+  const [ocInfos, setOcInfos] = useState<Record<string, InfoOC | null>>({});
+  const ocPedidas = useRef<Set<string>>(new Set());
 
   // La API ya devuelve solo los pedidos del área de la sesión.
   useEffect(() => {
@@ -347,6 +446,37 @@ export default function MisPedidosPanel() {
       cancelado = true;
     };
   }, [version]);
+
+  // Al abrir un pedido se consulta el estado de sus OC (de a una vez por OC).
+  useEffect(() => {
+    const nuevas = new Set<string>();
+    for (const p of pedidos) {
+      if (!abiertos.has(p.pedidoId)) continue;
+      for (const it of p.items) {
+        if (it.ocAsociada && !ocPedidas.current.has(it.ocAsociada)) nuevas.add(it.ocAsociada);
+      }
+    }
+    if (nuevas.size === 0) return;
+    const lista = [...nuevas];
+    lista.forEach((n) => ocPedidas.current.add(n));
+    fetch(`/api/pedidos/mis-oc?ocs=${lista.join(",")}`, { cache: "no-store" })
+      .then(async (res) => {
+        const d = res.ok ? await res.json() : { ocs: {} };
+        const ocs = (d.ocs ?? {}) as Record<string, InfoOC>;
+        setOcInfos((prev) => {
+          const sig = { ...prev };
+          for (const n of lista) sig[n] = ocs[n] ?? null;
+          return sig;
+        });
+      })
+      .catch(() => {
+        setOcInfos((prev) => {
+          const sig = { ...prev };
+          for (const n of lista) sig[n] = null;
+          return sig;
+        });
+      });
+  }, [abiertos, pedidos]);
 
   function actualizar() {
     setCargando(true);
@@ -1052,6 +1182,7 @@ export default function MisPedidosPanel() {
                               {formatFecha(it.fechaEntregaSolicitante)}
                             </Dato>
                           </dl>
+                          {it.ocAsociada && <FranjaOC it={it} info={ocInfos[it.ocAsociada]} />}
                         </li>
                       );
                     })}
@@ -1074,10 +1205,8 @@ export default function MisPedidosPanel() {
                         {p.items.map((it, i) => {
                           const e = ESTADOS[estadoLinea(it)];
                           return (
-                            <tr
-                              key={i}
-                              className="border-t border-border align-top"
-                            >
+                            <Fragment key={i}>
+                            <tr className="border-t border-border align-top">
                               <td className="py-2 pr-3">
                                 <span className={it.anulado ? "line-through opacity-60" : ""}>
                                   {it.nombre}
@@ -1119,6 +1248,14 @@ export default function MisPedidosPanel() {
                                 {formatFecha(it.fechaEntregaSolicitante)}
                               </td>
                             </tr>
+                            {it.ocAsociada && (
+                              <tr>
+                                <td colSpan={7} className="pb-2">
+                                  <FranjaOC it={it} info={ocInfos[it.ocAsociada]} />
+                                </td>
+                              </tr>
+                            )}
+                            </Fragment>
                           );
                         })}
                       </tbody>

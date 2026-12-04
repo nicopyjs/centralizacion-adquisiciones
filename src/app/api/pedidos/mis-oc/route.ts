@@ -1,0 +1,96 @@
+import { NextResponse } from "next/server";
+import { areaLabel, getSesion } from "@/lib/auth";
+import { resumenDocsOC } from "@/lib/defontana";
+import { getGoogleEmail } from "@/lib/google-oauth";
+import { articulosSheetId, readRange } from "@/lib/google-sheets";
+import { esDeSolicitante, nombresPropios } from "@/lib/usuarios";
+
+/** Lo que ve un solicitante de una OC: sin montos, saldos ni pagos. */
+export type InfoOCSegura = {
+  proveedor: string;
+  estado: string;
+  /** "YYYY-MM-DD" */
+  fecha: string;
+  facturas: number;
+  inventario: Record<string, number>;
+  /** Cantidad pedida y recibida de cada artículo de la OC, por código. */
+  lineas: Record<string, { pedida: number; recibida: number }>;
+};
+
+const cache = new Map<string, { info: InfoOCSegura; ts: number }>();
+const VIGENCIA_MS = 5 * 60_000;
+
+/**
+ * Estado de las OC de los pedidos que el solicitante puede ver: proveedor, estado, qué
+ * llegó de cada artículo y si hay factura, PE_CD o PE. Solo para sesiones de supervisor o
+ * maestro, y solo de OC asociadas a pedidos que esa cuenta ve; nunca devuelve montos.
+ *
+ * GET ?ocs=4820,4821  →  { ocs: { "4820": InfoOCSegura, ... } }  (las OC que no existen se omiten)
+ */
+export async function GET(request: Request) {
+  const sesion = await getSesion();
+  if (!sesion || sesion.perfil === "adquisiciones" || !sesion.area) {
+    return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  }
+  const pedidas = Array.from(
+    new Set(
+      (new URL(request.url).searchParams.get("ocs") ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => /^\d{1,8}$/.test(s))
+    )
+  ).slice(0, 40);
+  if (pedidas.length === 0) return NextResponse.json({ ocs: {} });
+
+  try {
+    // Solo las OC de pedidos del área de la sesión y, si corresponde, propios.
+    const propios = nombresPropios(await getGoogleEmail());
+    const area = areaLabel(sesion.area).toLowerCase();
+    const rows = await readRange(articulosSheetId(), "Pedidos!A2:AA");
+    const permitidas = new Set<string>();
+    for (const r of rows) {
+      const oc = String(r[26] ?? "").trim();
+      if (!oc) continue;
+      if (String(r[3] ?? "").trim().toLowerCase() !== area) continue;
+      if (!esDeSolicitante(propios, String(r[2] ?? ""))) continue;
+      permitidas.add(oc);
+    }
+
+    const ocs: Record<string, InfoOCSegura> = {};
+    const numeros = pedidas.filter((n) => permitidas.has(n));
+    const faltan = numeros.filter((n) => {
+      const hit = cache.get(n);
+      if (hit && Date.now() - hit.ts < VIGENCIA_MS) {
+        ocs[n] = hit.info;
+        return false;
+      }
+      return true;
+    });
+    for (let i = 0; i < faltan.length; i += 5) {
+      await Promise.all(
+        faltan.slice(i, i + 5).map(async (n) => {
+          try {
+            const r = await resumenDocsOC(Number(n));
+            if (!r.estado) return; // Defontana no la encontró
+            const info: InfoOCSegura = {
+              proveedor: r.proveedor,
+              estado: r.estado,
+              fecha: r.fecha,
+              facturas: r.facturas,
+              inventario: r.inventario,
+              lineas: r.lineas,
+            };
+            ocs[n] = info;
+            if (r.completo) cache.set(n, { info, ts: Date.now() });
+          } catch {
+            // error transitorio: se reintenta en la próxima consulta
+          }
+        })
+      );
+    }
+    return NextResponse.json({ ocs });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error desconocido";
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
+}

@@ -1712,6 +1712,8 @@ export type ResumenDocsOC = {
   /** Neto ingresado a bodega con PE y PE_CD (cantidad × precio); null si no se pudo leer. */
   ingresadoNeto: number | null;
   estado: string;
+  /** Nombre del proveedor de la OC. */
+  proveedor: string;
   /** "YYYY-MM-DD" */
   fecha: string;
   pedidas: number;
@@ -1784,6 +1786,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
     facturadoNeto: null,
     ingresadoNeto: null,
     estado: "",
+    proveedor: "",
     fecha: "",
     pedidas: 0,
     recibidas: 0,
@@ -1929,6 +1932,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
             emissionState?: string;
             emissionDate?: string;
             amountTotal?: number;
+            providerInfo?: { name?: string | null } | null;
             purchaseOrderDetail?: { productId?: string; quantity?: number; receivedQuantity?: number }[];
           } | null;
         }>(`/api/PurchaseOrder/Get?Number=${numero}`);
@@ -1936,6 +1940,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
         if (o) {
           res.ocTotal = Number(o.amountTotal) || 0;
           res.estado = estadoTextoOC(o);
+          res.proveedor = (o.providerInfo?.name ?? "").trim();
           res.fecha = (o.emissionDate ?? "").slice(0, 10);
           for (const l of o.purchaseOrderDetail ?? []) {
             res.pedidas += Number(l.quantity) || 0;
