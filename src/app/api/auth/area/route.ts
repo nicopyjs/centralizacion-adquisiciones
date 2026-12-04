@@ -9,7 +9,7 @@ import { perfilDeEmail } from "@/lib/usuarios";
  *  - admin: elige cualquier área o "adquisiciones" (vista de Gestión).
  */
 export async function POST(request: Request) {
-  const usuario = perfilDeEmail(await getGoogleEmail());
+  const usuario = await perfilDeEmail(await getGoogleEmail());
   if (!usuario) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }

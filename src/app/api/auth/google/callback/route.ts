@@ -76,7 +76,7 @@ export async function GET(request: Request) {
     // El perfil sale del correo: es la única forma de entrar a las vistas
     // restringidas. Sin perfil, Google queda conectado (sirve para enviar
     // correos desde Enviar Pedido) pero no se abre ninguna sesión.
-    const usuario = perfilDeEmail(email);
+    const usuario = await perfilDeEmail(email);
     if (!usuario && /^\/(gestion-pedidos|mis-pedidos|kpis)(\/|$)/.test(volver)) {
       const sinAcceso = terminar("sin-acceso");
       sinAcceso.cookies.set(GOOGLE_COOKIE, crearTokenSesion(email), {

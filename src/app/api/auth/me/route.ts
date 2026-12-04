@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const sesion = await getSesion();
   const googleEmail = await getGoogleEmail();
-  const usuario = perfilDeEmail(googleEmail);
+  const usuario = await perfilDeEmail(googleEmail);
   return NextResponse.json({
     perfil: sesion?.perfil ?? null,
     area: sesion?.area ?? null,

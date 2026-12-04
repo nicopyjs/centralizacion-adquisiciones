@@ -33,7 +33,7 @@ export default async function GestionPedidosPage({
   }
   // Supervisor y Maestro solo consultan: van a su vista. El admin, que puede
   // estar mirando un área, elige volver a Adquisiciones.
-  const admin = perfilDeEmail(await getGoogleEmail())?.admin ?? false;
+  const admin = (await perfilDeEmail(await getGoogleEmail()))?.admin ?? false;
   if (perfil !== "adquisiciones") {
     if (admin) return <CambiarVistaAdmin destino="adquisiciones" />;
     redirect("/mis-pedidos");

@@ -60,7 +60,7 @@ export type PedidoPorAprobar = {
  */
 async function permisos() {
   const email = await getGoogleEmail();
-  const usuario = perfilDeEmail(email);
+  const usuario = await perfilDeEmail(email);
   if (!email || !usuario) return null;
   const propias = new Set(usuario.areas.map((a) => norm(areaLabel(a))));
   const sesion = await getSesion();

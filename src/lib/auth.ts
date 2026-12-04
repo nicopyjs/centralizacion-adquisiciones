@@ -115,5 +115,12 @@ export async function getPerfil(): Promise<Perfil | null> {
 
 /** ¿La petición actual trae una sesión válida de Adquisiciones? */
 export async function haySesion(): Promise<boolean> {
-  return (await getPerfil()) === "adquisiciones";
+  if ((await getPerfil()) !== "adquisiciones") return false;
+  // La cookie dura 30 días: si la cuenta ya no está en la lista de Adquisiciones, no vale.
+  // (Imports dinámicos: usuarios.ts importa este archivo.)
+  const [{ getGoogleEmail }, { perfilDeEmail }] = await Promise.all([
+    import("@/lib/google-oauth"),
+    import("@/lib/usuarios"),
+  ]);
+  return (await perfilDeEmail(await getGoogleEmail()))?.perfil === "adquisiciones";
 }

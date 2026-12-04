@@ -8,7 +8,7 @@ export const metadata = {
 };
 
 export default async function MaterialesMenoresPage() {
-  const areasPermitidas = areasParaEnviar(await getGoogleEmail()) ?? undefined;
+  const areasPermitidas = (await areasParaEnviar(await getGoogleEmail())) ?? undefined;
   return (
     <div className="mx-auto w-full max-w-[1440px]">
       <header className="mb-6">
