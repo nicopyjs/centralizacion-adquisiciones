@@ -54,6 +54,7 @@ type DocsOC = {
   pedidas: number;
   recibidas: number;
   lineas?: Record<string, { pedida: number; recibida: number }>;
+  pago?: { pagadas: number; parciales: number; impagas: number; saldo: number } | null;
 };
 
 /**
@@ -7076,6 +7077,24 @@ function Detalle({
                               </button>
                             ) : (
                               <span className={`${chip} ${no}`}>Sin factura</span>
+                            )}
+                            {d.pago && (
+                              <span
+                                title={`Estado de pago según el saldo contable de Defontana: ${d.pago.pagadas} pagada(s), ${d.pago.parciales} con pago parcial, ${d.pago.impagas} sin pagar. Saldo por pagar: ${clp(d.pago.saldo)}.`}
+                                className={`${chip} ${
+                                  d.pago.parciales === 0 && d.pago.impagas === 0
+                                    ? si
+                                    : d.pago.pagadas === 0 && d.pago.parciales === 0
+                                      ? "bg-red-100 text-red-800 ring-red-500"
+                                      : "bg-amber-100 text-amber-900 ring-amber-600"
+                                }`}
+                              >
+                                {d.pago.parciales === 0 && d.pago.impagas === 0
+                                  ? `✓ ${d.pago.pagadas > 1 ? "Facturas pagadas" : "Factura pagada"}`
+                                  : d.pago.pagadas === 0 && d.pago.parciales === 0
+                                    ? `⚠ Por pagar ${clp(d.pago.saldo)}`
+                                    : `⚠ Pago parcial · saldo ${clp(d.pago.saldo)}`}
+                              </span>
                             )}
                             {(d.inventario.PE_CD ?? 0) > 0 ? (
                               <button
