@@ -3911,6 +3911,243 @@ type DetalleOCUI = {
   }[];
 };
 
+type FacturaPagoUI = {
+  tipo: string;
+  numero: string;
+  proveedor: string;
+  rut: string;
+  emision: string;
+  total: number;
+  saldo: number | null;
+  condicionPago: string;
+  vencimientos: { fecha: string; monto: number }[];
+  pagos: {
+    comprobante: { tipo: string; numero: number; anio: number; fecha: string; glosa: string; usuario: string };
+    aplicado: number;
+    medios: { cuenta: string; cuentaNombre: string; tipoDoc: string; serie: string; numero: string; vence: string; monto: number }[];
+    otrosDocumentos: number;
+    mediosDeEstaFactura: boolean;
+  }[];
+  busquedaCompleta: boolean;
+};
+
+/** Facturas de una OC y cómo se pagaron: documento, vencimientos y cuotas (solo lectura). */
+function DialogoPagos({ oc, onCerrar }: { oc: string; onCerrar: () => void }) {
+  const [facturas, setFacturas] = useState<FacturaPagoUI[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [comprobante, setComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
+  const caja = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let vigente = true;
+    fetch(`/api/pedidos/pagos?oc=${encodeURIComponent(oc)}`)
+      .then(async (res) => {
+        const d = await res.json().catch(() => ({}));
+        if (!vigente) return;
+        if (!res.ok) setError(d.error || "No se pudo leer el detalle de pago.");
+        else setFacturas(d.facturas as FacturaPagoUI[]);
+      })
+      .catch(() => vigente && setError("No se pudo conectar. Reintenta."));
+    caja.current?.focus();
+    return () => {
+      vigente = false;
+    };
+  }, [oc]);
+
+  const fCL = (f: string) => (f ? f.split("-").reverse().join("-") : "—");
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-primary/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCerrar();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onCerrar();
+      }}
+    >
+      <div
+        ref={caja}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Facturas y pagos de la orden de compra ${oc}`}
+        className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
+            Facturas y pagos · OC {oc}
+          </h3>
+          <button
+            type="button"
+            onClick={onCerrar}
+            aria-label="Cerrar"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+          >
+            ✕
+          </button>
+        </div>
+
+        {error ? (
+          <p role="alert" className="mt-4 text-sm font-semibold text-destructive">
+            {error}
+          </p>
+        ) : !facturas ? (
+          <p className="mt-6 text-sm text-muted-foreground">
+            Consultando Defontana… buscar el pago puede tardar unos segundos.
+          </p>
+        ) : facturas.length === 0 ? (
+          <p className="mt-6 text-sm text-muted-foreground">La OC no tiene facturas.</p>
+        ) : (
+          <div className="mt-3 space-y-4 text-sm text-card-foreground">
+            {facturas.map((f) => {
+              const pagada = f.saldo !== null && f.saldo === 0;
+              const parcial = f.saldo !== null && f.saldo > 0 && f.saldo < f.total - 1;
+              return (
+                <section key={`${f.tipo}-${f.numero}`} className="rounded-xl border border-border p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-base font-extrabold text-primary">
+                      Factura {f.tipo} {f.numero}
+                    </p>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${
+                        pagada
+                          ? "bg-white text-emerald-800 ring-emerald-600"
+                          : parcial
+                            ? "bg-amber-100 text-amber-900 ring-amber-600"
+                            : "bg-red-100 text-red-800 ring-red-500"
+                      }`}
+                    >
+                      {pagada ? "✓ Pagada" : parcial ? "⚠ Pago parcial" : "⚠ Por pagar"}
+                    </span>
+                  </div>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+                    <div className="col-span-2">
+                      <dt className={labelClass}>Proveedor</dt>
+                      <dd className="font-semibold">{f.proveedor || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className={labelClass}>Emisión</dt>
+                      <dd className="font-semibold tabular-nums">{fCL(f.emision)}</dd>
+                    </div>
+                    <div>
+                      <dt className={labelClass}>Condición de pago</dt>
+                      <dd className="font-semibold">{f.condicionPago || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className={labelClass}>Total</dt>
+                      <dd className="font-semibold tabular-nums">{clp(f.total)}</dd>
+                    </div>
+                    <div>
+                      <dt className={labelClass}>Saldo por pagar</dt>
+                      <dd className="font-semibold tabular-nums">{f.saldo === null ? "—" : clp(f.saldo)}</dd>
+                    </div>
+                  </dl>
+
+                  {f.vencimientos.length > 0 && (
+                    <div className="mt-3">
+                      <p className={labelClass}>
+                        Vencimiento de la factura{f.vencimientos.length > 1 ? ` · ${f.vencimientos.length} cuotas` : ""}
+                      </p>
+                      <ul className="mt-1 flex flex-wrap gap-2">
+                        {f.vencimientos.map((v, i) => (
+                          <li key={i} className="rounded-lg bg-muted/60 px-2.5 py-1 text-xs font-semibold tabular-nums">
+                            {fCL(v.fecha)} · {clp(v.monto)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="mt-3">
+                    <p className={labelClass}>Pagos registrados</p>
+                    {f.pagos.length === 0 ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {f.saldo !== null && f.saldo >= f.total - 1
+                          ? "Sin pagos registrados."
+                          : "No encontré el comprobante de pago en Defontana."}
+                      </p>
+                    ) : (
+                      f.pagos.map((p, i) => (
+                        <div key={i} className="mt-1.5 rounded-lg border border-border">
+                          <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 bg-muted/40 px-3 py-1.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setComprobante({
+                                  titulo: `${p.comprobante.tipo} ${p.comprobante.numero}`,
+                                  consulta: `tipo=${encodeURIComponent(p.comprobante.tipo)}&numero=${p.comprobante.numero}&anio=${p.comprobante.anio}`,
+                                })
+                              }
+                              title="Ver comprobante contable"
+                              className="font-bold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                            >
+                              {p.comprobante.tipo} {p.comprobante.numero}
+                            </button>
+                            <span className="tabular-nums">{fCL(p.comprobante.fecha)}</span>
+                            <span className="font-semibold tabular-nums">Pagado {clp(p.aplicado)}</span>
+                            {p.comprobante.usuario && (
+                              <span className="text-muted-foreground">por {p.comprobante.usuario}</span>
+                            )}
+                          </p>
+                          {p.medios.length > 0 && (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-xs">
+                                <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                                  <tr>
+                                    <th className="px-3 py-1.5">Tipo de documento</th>
+                                    <th className="px-3 py-1.5">Número</th>
+                                    <th className="px-3 py-1.5">Vencimiento</th>
+                                    <th className="px-3 py-1.5 text-right">Monto</th>
+                                    <th className="px-3 py-1.5">Cuenta</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                  {p.medios.map((m, k) => (
+                                    <tr key={k}>
+                                      <td className="px-3 py-1.5 font-semibold">{m.tipoDoc || "—"}</td>
+                                      <td className="px-3 py-1.5 tabular-nums">{m.numero ? `${m.serie ? `${m.serie}-` : ""}${m.numero}` : "—"}</td>
+                                      <td className="px-3 py-1.5 tabular-nums">{fCL(m.vence)}</td>
+                                      <td className="px-3 py-1.5 text-right tabular-nums">{clp(m.monto)}</td>
+                                      <td className="px-3 py-1.5">{m.cuentaNombre || m.cuenta}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                          {!p.mediosDeEstaFactura && p.otrosDocumentos > 0 && (
+                            <p className="px-3 py-1.5 text-[11px] text-muted-foreground">
+                              Este comprobante paga otros {p.otrosDocumentos} documento(s) a la vez: arriba se
+                              muestran todos sus medios de pago, no solo los de esta factura.
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                    {!f.busquedaCompleta && (
+                      <p className="mt-1 text-[11px] text-amber-700">
+                        La búsqueda se cortó por tiempo: puede faltar algún pago. Reintenta en un momento.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {comprobante && (
+        <DialogoComprobante
+          titulo={comprobante.titulo}
+          consulta={comprobante.consulta}
+          onCerrar={() => setComprobante(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 type ComprobanteUI = {
   tipo: string;
   numero: string;
@@ -6035,6 +6272,7 @@ function Detalle({
   const [asociando, setAsociando] = useState(false);
   const [creandoOC, setCreandoOC] = useState(false);
   const [verOC, setVerOC] = useState<{ oc: string; pedidoId?: string; solo?: "facturas" | "inventario" } | null>(null);
+  const [verPago, setVerPago] = useState<string | null>(null);
   const [ocInfos, setOcInfos] = useState<Record<string, InfoOC>>({});
   const ocsAsociadas = Array.from(
     new Set(pedido.items.map((i) => i.ocAsociada).filter(Boolean))
@@ -6590,6 +6828,7 @@ function Detalle({
         )}
       </div>
 
+      {verPago && <DialogoPagos oc={verPago} onCerrar={() => setVerPago(null)} />}
       {verOC && (
         <DialogoDetalleOC oc={verOC.oc} pedidoId={verOC.pedidoId} solo={verOC.solo} onCerrar={() => setVerOC(null)} />
       )}
@@ -7108,9 +7347,11 @@ function Detalle({
                               <span className={`${chip} ${no}`}>Sin factura</span>
                             )}
                             {d.pago && (
-                              <span
-                                title={`Estado de pago según el saldo contable de Defontana: ${d.pago.pagadas} pagada(s), ${d.pago.parciales} con pago parcial, ${d.pago.impagas} sin pagar. Saldo por pagar: ${clp(d.pago.saldo)}.`}
-                                className={`${chip} ${
+                              <button
+                                type="button"
+                                onClick={() => setVerPago(it.ocAsociada)}
+                                title={`Clic para ver la factura, sus vencimientos y cómo se pagó. Estado según el saldo contable de Defontana: ${d.pago.pagadas} pagada(s), ${d.pago.parciales} con pago parcial, ${d.pago.impagas} sin pagar. Saldo por pagar: ${clp(d.pago.saldo)}.`}
+                                className={`${chip} cursor-pointer hover:underline ${
                                   d.pago.parciales === 0 && d.pago.impagas === 0
                                     ? si
                                     : d.pago.pagadas === 0 && d.pago.parciales === 0
@@ -7123,7 +7364,7 @@ function Detalle({
                                   : d.pago.pagadas === 0 && d.pago.parciales === 0
                                     ? `⚠ Por pagar ${clp(d.pago.saldo)}`
                                     : `⚠ Pago parcial · saldo ${clp(d.pago.saldo)}`}
-                              </span>
+                              </button>
                             )}
                             {(d.inventario.PE_CD ?? 0) > 0 ? (
                               <button

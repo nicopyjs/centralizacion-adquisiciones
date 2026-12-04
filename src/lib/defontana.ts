@@ -1063,6 +1063,297 @@ export async function comprobanteDeFactura(
   return null;
 }
 
+type LineaVoucher = {
+  detailLine?: number;
+  accountCode?: string;
+  debit?: number;
+  credit?: number;
+  comment?: string | null;
+  fileId?: string | null;
+  documentType?: string | null;
+  documentSeries?: string | null;
+  documentNumber?: number | string | null;
+  documentExpirationDate?: string | null;
+};
+type VoucherCrudo = {
+  header?: {
+    voucherType?: string;
+    number?: number;
+    fiscalYear?: number;
+    date?: string;
+    comment?: string | null;
+    entryUser?: string | null;
+  } | null;
+  detail?: LineaVoucher[] | null;
+};
+
+export type PagoFactura = {
+  comprobante: { tipo: string; numero: number; anio: number; fecha: string; glosa: string; usuario: string };
+  /** Monto de esta factura que cancela el comprobante. */
+  aplicado: number;
+  /** Medios con los que se pagó: tipo y número de documento (p. ej. cuota de tarjeta), vencimiento y monto. */
+  medios: { cuenta: string; cuentaNombre: string; tipoDoc: string; serie: string; numero: string; vence: string; monto: number }[];
+  /** Otros documentos que el mismo comprobante también cancela (el pago puede agrupar varias facturas). */
+  otrosDocumentos: number;
+  /**
+   * true si los medios son los de esta factura (las líneas de haber que siguen a su línea
+   * de proveedor suman lo que se le aplicó); false si el comprobante agrupa varias y se
+   * muestran todos sus medios.
+   */
+  mediosDeEstaFactura: boolean;
+};
+
+export type DetalleFacturaOC = {
+  tipo: string;
+  numero: string;
+  proveedor: string;
+  rut: string;
+  /** "YYYY-MM-DD" */
+  emision: string;
+  total: number;
+  /** Saldo contable por pagar; null si no se pudo leer. */
+  saldo: number | null;
+  condicionPago: string;
+  /** Vencimiento(s) de la factura: uno por cuota, según su comprobante de compra. */
+  vencimientos: { fecha: string; monto: number }[];
+  pagos: PagoFactura[];
+  /** false si la búsqueda de pagos se cortó por tiempo (puede faltar alguno). */
+  busquedaCompleta: boolean;
+};
+
+const limpioNum = (s: unknown) => String(s ?? "").replace(/\.0$/, "").trim();
+const montoDe = (s: unknown) => Math.abs(Number(String(s ?? "").replace(/[^\d.-]/g, "")) || 0);
+const venceDe = (s?: string | null) => {
+  const d = (s ?? "").slice(0, 10);
+  return d.startsWith("1900") ? "" : d;
+};
+const esDoc = (l: LineaVoucher, rut: string, numero: string) =>
+  (l.fileId ?? "") === rut && limpioNum(l.documentNumber) === numero;
+
+const cacheDetalleFactura = new Map<string, { datos: DetalleFacturaOC; ts: number }>();
+
+/**
+ * Comprobantes de pago de una factura: los que tienen una línea de proveedor al debe
+ * que referencia la factura (tipo, número y RUT). Sus demás líneas (haber) traen el
+ * medio de pago con tipo, número y vencimiento del documento. Se recorren los
+ * comprobantes desde la emisión (sin los de compra ni inventario) hasta cubrir lo pagado.
+ */
+async function pagosDeFactura(
+  rut: string,
+  numero: string,
+  desde: string,
+  pagado: number
+): Promise<{ pagos: PagoFactura[]; completa: boolean }> {
+  const inicio = Date.now();
+  const hoy = new Date().toISOString().slice(0, 10);
+  // Un pago (p. ej. con tarjeta) puede estar fechado antes que la factura: se parte 7 días antes.
+  const ini = new Date(new Date(`${desde}T12:00:00Z`).getTime() - 7 * 864e5).toISOString().slice(0, 10);
+  // Tipos que nunca cancelan una factura de proveedor (compras, inventario, ventas, sueldos…).
+  const AJENOS = /^(Cpra_|INV_|Vta_|INGRESO|SUELDOS|EGRESOSUELDO|PROVISION|PAGO_IVA|LEYES_SOCIALES|DISTRIBUCION|INVERSION|TUU|FV$)/;
+  const lista: { voucherType: string; number: number; fiscalYear: number }[] = [];
+  for (let p = 0; p < 20; p += 5) {
+    const paginas = await Promise.all(
+      [0, 1, 2, 3, 4].map((k) =>
+        llamar<{ items?: { voucherType?: string; number?: number; fiscalYear?: number }[] }>(
+          `/api/Accounting/GetVoucherList?FromDate=${ini}&ToDate=${hoy}&ItemsPerPage=100&Page=${p + k}`
+        ).catch(() => ({ items: [] }))
+      )
+    );
+    let ultima = false;
+    for (const r of paginas) {
+      const it = r.items ?? [];
+      for (const v of it) {
+        if (v.voucherType && v.number && !AJENOS.test(v.voucherType)) {
+          lista.push({ voucherType: v.voucherType, number: v.number, fiscalYear: Number(v.fiscalYear) });
+        }
+      }
+      if (it.length < 100) ultima = true;
+    }
+    if (ultima) break;
+  }
+  const cuentas = await nombresDeCuentas();
+  const pagos: PagoFactura[] = [];
+  let aplicadoTotal = 0;
+  let completa = true;
+  for (let i = 0; i < lista.length && aplicadoTotal < pagado - 1; i += 12) {
+    if (Date.now() - inicio > 40_000) {
+      completa = false;
+      break;
+    }
+    const lote = await Promise.all(
+      lista.slice(i, i + 12).map((v) =>
+        llamar<VoucherCrudo>(
+          `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(v.voucherType)}&Number=${v.number}&FiscalYear=${v.fiscalYear}&Isopening=false`
+        ).catch(() => null)
+      )
+    );
+    for (const g of lote) {
+      const det = [...(g?.detail ?? [])].sort((a, b) => (a.detailLine ?? 0) - (b.detailLine ?? 0));
+      const propias = det.filter((l) => esDoc(l, rut, numero) && (Number(l.debit) || 0) > 0);
+      if (!g?.header || propias.length === 0) continue;
+      const aplicado = propias.reduce((a, l) => a + (Number(l.debit) || 0), 0);
+      aplicadoTotal += aplicado;
+      // Cada línea de proveedor va seguida de las líneas de haber con las que se pagó.
+      const siguientes: LineaVoucher[] = [];
+      det.forEach((l, k) => {
+        if (!propias.includes(l)) return;
+        for (let j = k + 1; j < det.length && (Number(det[j].debit) || 0) === 0; j++) {
+          if ((Number(det[j].credit) || 0) > 0) siguientes.push(det[j]);
+        }
+      });
+      // Las líneas con documento son las cuotas; una línea suelta (p. ej. $2 de redondeo) no cuenta.
+      const cuotas = siguientes.filter((l) => (l.documentType ?? "").trim() !== "");
+      const delPar = cuotas.length > 0 ? cuotas : siguientes;
+      const exacto = Math.abs(delPar.reduce((a, l) => a + (Number(l.credit) || 0), 0) - aplicado) <= 1;
+      const medios = exacto
+        ? delPar
+        : det.filter((l) => (Number(l.credit) || 0) > 0 && !esDoc(l, rut, numero));
+      pagos.push({
+        comprobante: {
+          tipo: g.header.voucherType ?? "",
+          numero: Number(g.header.number) || 0,
+          anio: Number(g.header.fiscalYear) || 0,
+          fecha: (g.header.date ?? "").slice(0, 10),
+          glosa: (g.header.comment ?? "").trim(),
+          usuario: (g.header.entryUser ?? "").trim(),
+        },
+        aplicado,
+        mediosDeEstaFactura: exacto,
+        medios: medios.map((l) => ({
+            cuenta: l.accountCode ?? "",
+            cuentaNombre: cuentas.get(l.accountCode ?? "") ?? "",
+            tipoDoc: (l.documentType ?? "").trim(),
+            serie: (l.documentSeries ?? "").trim(),
+            numero: limpioNum(l.documentNumber) === "0" ? "" : limpioNum(l.documentNumber),
+            vence: venceDe(l.documentExpirationDate),
+            monto: Number(l.credit) || 0,
+          })),
+        otrosDocumentos: det.filter(
+          (l) => (Number(l.debit) || 0) > 0 && (l.fileId ?? "") !== "" && !esDoc(l, rut, numero)
+        ).length,
+      });
+    }
+  }
+  pagos.sort((a, b) => a.comprobante.fecha.localeCompare(b.comprobante.fecha));
+  return { pagos, completa };
+}
+
+/**
+ * Detalle de cada factura de una OC para el chip de pago: tipo, número, vencimientos
+ * (cuotas), saldo y los pagos registrados con su medio, número y vencimiento.
+ * Solo lectura; se recuerda 10 minutos.
+ */
+export async function detalleFacturasOC(numeroOC: number): Promise<DetalleFacturaOC[]> {
+  const d = await llamar<{
+    documents?: {
+      documentType?: string;
+      documentNumber?: number | string;
+      provider?: string;
+      providerName?: string;
+      total?: number | string;
+      emissionDate?: string;
+    }[];
+  }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numeroOC}`);
+  const facturas = (d.documents ?? []).filter((x) => !/^NC|nota de cr/i.test(x.documentType ?? "")).slice(0, 5);
+  return Promise.all(
+    facturas.map(async (x): Promise<DetalleFacturaOC> => {
+      const rut = x.provider ?? "";
+      const numero = limpioNum(x.documentNumber);
+      const clave = `${rut}|${x.documentType}|${numero}`;
+      const hit = cacheDetalleFactura.get(clave);
+      if (hit && Date.now() - hit.ts < 600_000) return hit.datos;
+      const dia = (x.emissionDate ?? "").slice(0, 10);
+
+      // Fila de Purchase/List del día de emisión: saldo, total y comprobante de compra.
+      let fila: {
+        documentTotal?: string | number;
+        accoutingBalance?: number | string;
+        voucherTypeId?: string;
+        voucherNumber?: number | string;
+        fiscalYear?: string | number;
+      } | null = null;
+      for (let pagina = 0; pagina < 5 && /^\d{4}-\d{2}-\d{2}$/.test(dia); pagina++) {
+        const l = await llamar<{
+          data?: {
+            data?: {
+              providerLegalCode?: string;
+              providerId?: string;
+              documentNumber?: string | number;
+              documentTotal?: string | number;
+              accoutingBalance?: number | string;
+              voucherTypeId?: string;
+              voucherNumber?: number | string;
+              fiscalYear?: string | number;
+            }[];
+            recordsTotal?: number;
+          } | null;
+        }>(
+          `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${dia}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
+        ).catch(() => null);
+        const filas = l?.data?.data ?? [];
+        fila =
+          filas.find(
+            (f) =>
+              limpioNum(f.documentNumber) === numero && (f.providerLegalCode === rut || f.providerId === rut)
+          ) ?? null;
+        if (fila || (pagina + 1) * 100 >= (l?.data?.recordsTotal ?? filas.length)) break;
+      }
+
+      const [compra, comprobante] = await Promise.all([
+        llamar<{
+          data?: { paymentCondition?: { name?: string | null } | null; documentDueDate?: string | null };
+          paymentCondition?: { name?: string | null } | null;
+          documentDueDate?: string | null;
+        }>(
+          `/api/Purchase/Get?Provider=${encodeURIComponent(rut)}&DocumentType=${encodeURIComponent(x.documentType ?? "")}&Number=${encodeURIComponent(numero)}`
+        ).catch(() => null),
+        fila?.voucherTypeId && Number(fila.voucherNumber)
+          ? llamar<VoucherCrudo>(
+              `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(fila.voucherTypeId)}&Number=${Number(fila.voucherNumber)}&FiscalYear=${Number(fila.fiscalYear) || dia.slice(0, 4)}&Isopening=false`
+            ).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      const c = compra?.data ?? compra ?? {};
+      const vencimientos = (comprobante?.detail ?? [])
+        .filter((l) => esDoc(l, rut, numero) && (Number(l.credit) || 0) > 0)
+        .map((l) => ({ fecha: venceDe(l.documentExpirationDate), monto: Number(l.credit) || 0 }))
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+      if (vencimientos.length === 0 && c.documentDueDate) {
+        vencimientos.push({ fecha: venceDe(c.documentDueDate), monto: montoDe(fila?.documentTotal ?? x.total) });
+      }
+      const total = montoDe(fila?.documentTotal) || montoDe(x.total);
+      const saldo = fila ? Math.abs(Number(fila.accoutingBalance) || 0) : null;
+
+      let pagos: PagoFactura[] = [];
+      let busquedaCompleta = true;
+      if (saldo !== null && total - saldo > 1 && /^\d{4}-\d{2}-\d{2}$/.test(dia)) {
+        try {
+          const r = await pagosDeFactura(rut, numero, dia, total - saldo);
+          pagos = r.pagos;
+          busquedaCompleta = r.completa;
+        } catch {
+          busquedaCompleta = false;
+        }
+      }
+      const datos: DetalleFacturaOC = {
+        tipo: x.documentType ?? "",
+        numero,
+        proveedor: x.providerName ?? "",
+        rut,
+        emision: dia,
+        total,
+        saldo,
+        condicionPago: (c.paymentCondition?.name ?? "").trim(),
+        vencimientos,
+        pagos,
+        busquedaCompleta,
+      };
+      if (busquedaCompleta) cacheDetalleFactura.set(clave, { datos, ts: Date.now() });
+      return datos;
+    })
+  );
+}
+
 export type OCListada = {
   numero: number;
   proveedor: string;
