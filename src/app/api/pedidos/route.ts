@@ -12,7 +12,7 @@ import { CATEGORIAS_MATERIALES_MENORES } from "@/lib/materiales-menores";
 import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type LineaRecepcion, avisarAlSolicitante, resumenRecepcion } from "@/lib/avisos";
 import { getGoogleEmail, kCorreoPedido } from "@/lib/google-oauth";
-import { areasParaEnviar, esDeSolicitante, nombresPropios } from "@/lib/usuarios";
+import { areasParaEnviar, esDeSolicitante, nombresPropios, sigueAutorizado } from "@/lib/usuarios";
 import { getSolicitantes } from "@/lib/solicitantes";
 import {
   appendRows,
@@ -233,7 +233,7 @@ export async function POST(request: Request) {
   // aprobación» hasta que un supervisor del área lo apruebe. Como esta ruta es
   // pública para ellos, se exige un solicitante de la nómina y un área válida.
   const emailGoogle = await getGoogleEmail();
-  const permitidas = areasParaEnviar(emailGoogle);
+  const permitidas = await areasParaEnviar(emailGoogle);
   if (permitidas && !permitidas.some((a) => norm(a) === norm(area))) {
     return NextResponse.json(
       { error: `Tu cuenta solo puede enviar pedidos a: ${permitidas.join(", ")}.` },
@@ -418,8 +418,12 @@ export async function GET() {
   if (sesion.perfil !== "adquisiciones" && !soloArea) return noAutorizado();
   // Un supervisor solo ve los pedidos que él mismo pidió (ver `PROPIOS` en usuarios.ts);
   // las jefaturas, cuentas compartidas y el admin ven toda el área.
-  const propios =
-    sesion.perfil === "supervisor" ? nombresPropios(await getGoogleEmail()) : null;
+  const emailSesion = await getGoogleEmail();
+  // Si se le quitó la cuenta o el área, pierde el acceso aunque su cookie siga vigente.
+  if (sesion.perfil === "supervisor" && !(await sigueAutorizado(emailSesion, sesion.area))) {
+    return noAutorizado();
+  }
+  const propios = sesion.perfil === "supervisor" ? await nombresPropios(emailSesion) : null;
 
   const sheetId = articulosSheetId();
   try {

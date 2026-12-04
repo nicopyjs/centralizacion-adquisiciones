@@ -3,7 +3,7 @@ import { areaLabel, getSesion } from "@/lib/auth";
 import { resumenDocsOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
-import { esDeSolicitante, nombresPropios } from "@/lib/usuarios";
+import { esDeSolicitante, nombresPropios, sigueAutorizado } from "@/lib/usuarios";
 
 /** Lo que ve un solicitante de una OC: sin montos, saldos ni pagos. */
 export type InfoOCSegura = {
@@ -44,7 +44,11 @@ export async function GET(request: Request) {
 
   try {
     // Solo las OC de pedidos del área de la sesión y, si corresponde, propios.
-    const propios = nombresPropios(await getGoogleEmail());
+    const email = await getGoogleEmail();
+    if (sesion.perfil === "supervisor" && !(await sigueAutorizado(email, sesion.area))) {
+      return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+    }
+    const propios = await nombresPropios(email);
     const area = areaLabel(sesion.area).toLowerCase();
     const rows = await readRange(articulosSheetId(), "Pedidos!A2:AA");
     const permitidas = new Set<string>();

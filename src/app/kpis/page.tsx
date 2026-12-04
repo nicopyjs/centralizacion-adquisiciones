@@ -26,7 +26,7 @@ export default async function KpisPage() {
   }
   // Solo Adquisiciones mide su propio desempeño; el admin que está viendo un
   // área vuelve a Adquisiciones desde la tarjeta.
-  const admin = perfilDeEmail(await getGoogleEmail())?.admin ?? false;
+  const admin = (await perfilDeEmail(await getGoogleEmail()))?.admin ?? false;
   if (perfil !== "adquisiciones") {
     if (admin) return <CambiarVistaAdmin destino="adquisiciones" />;
     redirect("/mis-pedidos");
