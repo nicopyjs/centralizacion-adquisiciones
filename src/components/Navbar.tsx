@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 const TAB_GESTION = { href: "/gestion-pedidos", label: "Gestión de Pedidos" };
 const TAB_KPIS = { href: "/kpis", label: "KPIs" };
 const TAB_MIS_PEDIDOS = { href: "/mis-pedidos", label: "Pedidos del Área" };
+const TAB_USUARIOS = { href: "/usuarios", label: "Usuarios" };
 const TABS_BASE = [
   { href: "/enviar-pedido", label: "Enviar Pedido" },
   { href: "/materiales-menores", label: "Materiales Menores" },
@@ -54,7 +55,7 @@ export default function Navbar() {
         ...(perfil === null
           ? [TAB_GESTION, TAB_MIS_PEDIDOS]
           : admin
-            ? [TAB_GESTION, TAB_KPIS, TAB_MIS_PEDIDOS]
+            ? [TAB_GESTION, TAB_KPIS, TAB_MIS_PEDIDOS, TAB_USUARIOS]
             : perfil === "adquisiciones"
               ? [TAB_GESTION, TAB_KPIS]
               : [TAB_MIS_PEDIDOS]),

@@ -148,6 +148,42 @@ export function esDeSolicitante(propios: Set<string> | null, solicitante: string
   return propios === null || propios.has(normNombre(solicitante));
 }
 
+export type FilaUsuario = {
+  email: string;
+  perfil: "admin" | "adquisiciones" | "supervisor";
+  areas: Area[];
+  /** "todo": ve todos los pedidos; "area": todos los de su área; "propios": solo los suyos. */
+  ve: "todo" | "area" | "propios";
+  /** Nombres con los que se le reconocen sus pedidos (solo si ve "propios"). */
+  nombres: string[];
+};
+
+/** Todas las cuentas con acceso, para la pantalla de administración de usuarios. */
+export function listaUsuarios(): FilaUsuario[] {
+  const filas: FilaUsuario[] = [];
+  for (const u of ADMINS) {
+    filas.push({ email: `${u}${DOMINIO}`, perfil: "admin", areas: TODAS_LAS_AREAS, ve: "todo", nombres: [] });
+  }
+  for (const u of ADQUISICIONES) {
+    filas.push({ email: `${u}${DOMINIO}`, perfil: "adquisiciones", areas: [], ve: "todo", nombres: [] });
+  }
+  const supervisores = [...USUARIOS.entries()]
+    .filter(([, e]) => e.perfil === "supervisor")
+    .sort(([a], [b]) => a.localeCompare(b));
+  for (const [email, e] of supervisores) {
+    if (e.perfil !== "supervisor") continue;
+    const propios = PROPIOS[email.replace(DOMINIO, "")];
+    filas.push({
+      email,
+      perfil: "supervisor",
+      areas: e.areas,
+      ve: Array.isArray(propios) ? "propios" : "area",
+      nombres: Array.isArray(propios) ? propios : [],
+    });
+  }
+  return filas;
+}
+
 /**
  * Áreas (etiquetas de la hoja Pedidos) a las que puede enviar pedidos un
  * correo, o null si no tiene restricción. Quien pertenece a Servicio Técnico
