@@ -233,7 +233,8 @@ export async function POST(request: Request) {
           { status: 409 }
         );
       }
-      if (oc.codigoPedido && oc.codigoPedido !== pedidoId) {
+      // Defontana puede guardarlo en minúsculas («int-89»): se compara sin distinguir mayúsculas.
+      if (oc.codigoPedido && oc.codigoPedido.trim().toUpperCase() !== pedidoId.toUpperCase()) {
         return NextResponse.json(
           {
             error: `En Defontana la OC ${numero} ya tiene el «Código Pedido» ${oc.codigoPedido}. Una OC solo puede asociarse a un pedido.`,
