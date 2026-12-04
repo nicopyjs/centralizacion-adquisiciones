@@ -2,7 +2,9 @@ import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type PlantillaCorreo, correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES, emailDeArea } from "@/lib/correos";
 import { armarReporte, htmlReporte, textoReporte } from "@/lib/reporte-pedido";
+import { pdfDeOC } from "@/lib/defontana";
 import {
+  type AdjuntoSaliente,
   enviarCorreo,
   getGoogleEmail,
   leerCorreoPedido,
@@ -27,6 +29,8 @@ export type DetalleAviso = {
    * preguntas. Si no se puede armar, sale el aviso simple.
    */
   conReporte?: boolean;
+  /** N° de OC cuyo PDF imprimible (el de Defontana) se adjunta al correo; si no se obtiene, sale sin él. */
+  pdfOC?: number;
   listas?: PlantillaCorreo["listas"];
 };
 
@@ -139,6 +143,11 @@ async function avisarPorCorreo(
       "Adquisiciones",
     ].join("\n");
   }
+  const adjuntos: AdjuntoSaliente[] = [];
+  if (detalle?.pdfOC) {
+    const datos = await pdfDeOC(detalle.pdfOC).catch(() => null);
+    if (datos) adjuntos.push({ nombre: `OC ${detalle.pdfOC}.pdf`, mime: "application/pdf", datos });
+  }
   await enviarCorreo(yo, {
     para,
     cc,
@@ -146,6 +155,7 @@ async function avisarPorCorreo(
     texto: cuerpoTexto,
     html,
     imagenes: [logoIncrustado()],
+    adjuntos,
     inReplyTo: original.rfcMessageId,
     threadId: threadId ?? undefined,
   });

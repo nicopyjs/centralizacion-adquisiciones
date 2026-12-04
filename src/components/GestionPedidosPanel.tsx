@@ -6621,7 +6621,7 @@ function Detalle({
               </th>
               <th scope="col" className="py-2 pr-3 font-semibold">Artículo</th>
               <th scope="col" className="px-2 py-2 font-semibold">Pedido</th>
-              <th scope="col" className="px-2 py-2 font-semibold">Recibido</th>
+              <th scope="col" className="px-2 py-2 font-semibold">Gestionado</th>
               <th scope="col" className="px-2 py-2 font-semibold">Llegó a bodega</th>
               <th scope="col" className="px-2 py-2 font-semibold">Recepcionado por</th>
               <th scope="col" className="px-2 py-2 font-semibold">Entregado el</th>
@@ -6742,7 +6742,7 @@ function Detalle({
                     <span className="text-muted-foreground">{it.unidad}</span>
                   </td>
                   <td className="px-2 py-2 max-lg:p-0">
-                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Recibido</span>
+                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Gestionado</span>
                     <div className="flex items-center gap-1">
                       <input
                         type="number"
