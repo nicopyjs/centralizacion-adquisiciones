@@ -1412,7 +1412,55 @@ export type ResumenDocsOC = {
   recibidas: number;
   /** Cantidad pedida y recibida de cada artículo de la OC, por código (suma si el código se repite). */
   lineas: Record<string, { pedida: number; recibida: number }>;
+  /**
+   * Estado de pago de las facturas (sin notas de crédito), según el saldo contable de
+   * Purchase/List (accoutingBalance: 0 = pagada). null si no hay facturas o no se pudo leer.
+   */
+  pago: { pagadas: number; parciales: number; impagas: number; saldo: number } | null;
 };
+
+/**
+ * Saldo por pagar de facturas de compra, leído de Purchase/List del día de emisión de
+ * cada una (un solo listado por día). Devuelve, por clave «proveedor|número», el saldo
+ * y el total; las que no se encuentran no aparecen.
+ */
+async function saldosDeFacturas(
+  docs: { provider?: string; documentNumber?: number | string; emissionDate?: string }[]
+): Promise<Map<string, { saldo: number; total: number }>> {
+  const limpio = (s: string) => s.replace(/\.0$/, "").trim();
+  const num = (s: unknown) => Math.abs(Number(String(s ?? "").replace(/[^\d.-]/g, "").replace(/,/g, "")) || 0);
+  const out = new Map<string, { saldo: number; total: number }>();
+  const dias = Array.from(new Set(docs.map((d) => (d.emissionDate ?? "").slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))));
+  for (const dia of dias) {
+    for (let pagina = 0; pagina < 5; pagina++) {
+      const l = await llamar<{
+        data?: {
+          data?: {
+            providerLegalCode?: string;
+            providerId?: string;
+            documentNumber?: string | number;
+            documentTotal?: string | number;
+            accoutingBalance?: number | string;
+          }[];
+          recordsTotal?: number;
+        } | null;
+      }>(
+        `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${dia}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
+      );
+      const filas = l.data?.data ?? [];
+      for (const f of filas) {
+        const numDoc = limpio(String(f.documentNumber ?? ""));
+        for (const d of docs) {
+          if ((d.emissionDate ?? "").slice(0, 10) !== dia || limpio(String(d.documentNumber ?? "")) !== numDoc) continue;
+          if (d.provider !== f.providerLegalCode && d.provider !== f.providerId) continue;
+          out.set(`${d.provider}|${numDoc}`, { saldo: Math.abs(Number(f.accoutingBalance) || 0), total: num(f.documentTotal) });
+        }
+      }
+      if ((pagina + 1) * 100 >= (l.data?.recordsTotal ?? filas.length)) break;
+    }
+  }
+  return out;
+}
 
 /**
  * Cuántos documentos tiene una OC y cuánto se ha facturado, sin traer el
@@ -1434,6 +1482,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
     pedidas: 0,
     recibidas: 0,
     lineas: {},
+    pago: null,
   };
   let completo = true;
   await Promise.all([
@@ -1445,9 +1494,34 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
             documentNumber?: number | string;
             provider?: string;
             total?: number | string;
+            emissionDate?: string;
           }[];
         }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`);
         const docs = d.documents ?? [];
+        // Estado de pago de las facturas (las notas de crédito no cuentan).
+        const facs = docs.filter((x) => !/^NC|nota de cr/i.test(x.documentType ?? "")).slice(0, 10);
+        if (facs.length > 0) {
+          try {
+            const saldos = await saldosDeFacturas(facs);
+            const pago = { pagadas: 0, parciales: 0, impagas: 0, saldo: 0 };
+            let todas = true;
+            for (const x of facs) {
+              const s = saldos.get(`${x.provider}|${String(x.documentNumber ?? "").replace(/\.0$/, "").trim()}`);
+              if (!s) {
+                todas = false;
+                continue;
+              }
+              pago.saldo += s.saldo;
+              if (s.saldo === 0) pago.pagadas++;
+              else if (s.saldo < s.total - 1) pago.parciales++;
+              else pago.impagas++;
+            }
+            if (todas) res.pago = pago;
+            else completo = false;
+          } catch {
+            completo = false;
+          }
+        }
         for (const x of docs) {
           const total = Math.abs(Number(x.total) || 0);
           if (/^NC|nota de cr/i.test(x.documentType ?? "")) {
