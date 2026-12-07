@@ -6,7 +6,7 @@ import ChatPedido, { InsigniaChat, useChatNoLeidos } from "@/components/ChatPedi
 import CorreoFaltante from "@/components/CorreoFaltante";
 import ReportarCorreo from "@/components/ReportarCorreo";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
-import { CLASIFICADORES_1, CLASIFICADORES_2 } from "@/lib/clasificadores";
+import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
 import { fechaEntregaAYMD } from "@/lib/fechas";
 import {
   AVISO_RECEPCION,
@@ -5137,11 +5137,23 @@ function DialogoCrearOC({
               </p>
             )}
             {creada.omitidos.length > 0 && (
-              <p role="alert" className="font-semibold text-destructive">
-                Defontana no permite enviar por API: {creada.omitidos.join(", ")}. Complétalos a
-                mano en la OC (pedido: {pedido.clasificador1 || "—"} /{" "}
-                {pedido.clasificador2 || "—"}).
-              </p>
+              <div role="status" className="rounded-lg border border-amber-500 bg-amber-50 px-3 py-2 text-amber-900">
+                <p className="font-semibold">
+                  La OC se creó bien. Falta un paso: en Defontana, abre la OC y en «Campos
+                  personalizables» elige:
+                </p>
+                <ul className="mt-1">
+                  {creada.omitidos.map((campo) => (
+                    <li key={campo}>
+                      {campo}:{" "}
+                      <strong className="select-all">
+                        {clasificadorOC(campo === "Clasificador 1" ? pedido.clasificador1 : pedido.clasificador2) || "—"}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs">Defontana no deja enviar estos campos desde la app.</p>
+              </div>
             )}
             <div className="flex justify-end pt-2">
               <button
