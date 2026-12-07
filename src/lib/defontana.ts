@@ -1541,7 +1541,8 @@ export type CrearOCInput = {
  * 1/2, Estado, Tipo Compra) los rechaza Defontana con «excede el máximo
  * permitido de 0 caracteres»; a nivel de línea se ignoran y UpdatePurchaseOrder
  * no los recibe (probado en `replapi` el 2026-12-07). Por eso, si Defontana rechaza un campo personalizado por nombre, se
- * reintenta sin él y se devuelve en `omitidos` para que se complete a mano.
+ * reintenta con ese campo vacío y se devuelve en `omitidos` para que se complete
+ * a mano. Defontana avisó que corregirá esto primero en `replapi`.
  */
 export async function crearOC(
   input: CrearOCInput
@@ -1560,10 +1561,15 @@ export async function crearOC(
   const iva = input.exenta ? 0 : Math.round(neto * 0.19);
   const c1 = clasificadorOC(input.clasificador1);
   const c2 = clasificadorOC(input.clasificador2);
-  let customFields = [
+  // Van todos y en el orden configurado en el ERP para FCA (indicado por soporte
+  // de Defontana el 2026-12-07); los que la app no llena van vacíos.
+  const customFields = [
+    { name: "Orden de Compra", value: "" },
+    { name: "Clasificador 1", value: c1 },
+    { name: "Clasificador 2", value: c2 },
+    { name: "Estado", value: "" },
+    { name: "Tipo Compra", value: "" },
     { name: "Código Pedido", value: input.codigoPedido },
-    ...(c1 ? [{ name: "Clasificador 1", value: c1 }] : []),
-    ...(c2 ? [{ name: "Clasificador 2", value: c2 }] : []),
   ];
   const omitidos: string[] = [];
   const dia = (ymd: string) => `${ymd}T00:00:00`;
@@ -1603,9 +1609,11 @@ export async function crearOC(
     if (r.success && numero) return { numero, omitidos };
     const msg = r.exceptionMessage || r.message || "Defontana rechazó la OC.";
     const campo = /campo(?: personalizado)? '([^']+)'/.exec(msg)?.[1];
-    if (campo && customFields.some((c) => c.name === campo) && campo !== "Código Pedido") {
-      omitidos.push(campo);
-      customFields = customFields.filter((c) => c.name !== campo);
+    const rechazado = customFields.find((c) => c.name === campo && c.value);
+    if (rechazado && rechazado.name !== "Código Pedido") {
+      omitidos.push(rechazado.name);
+      // Se vacía en vez de sacarlo, para no correr el orden de los demás.
+      rechazado.value = "";
       continue;
     }
     throw new Error(msg);
