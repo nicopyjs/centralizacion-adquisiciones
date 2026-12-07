@@ -4201,6 +4201,7 @@ function DialogoComprobante({
   }, [consulta]);
 
   const fechaCL = (f: string) => (f ? f.split("-").reverse().join("-") : "—");
+  const mismoTexto = (a: string, b: string) => a.replace(/\s+/g, " ") === b.replace(/\s+/g, " ");
 
   return (
     <div
@@ -4221,7 +4222,7 @@ function DialogoComprobante({
         role="dialog"
         aria-modal="true"
         aria-label={`Comprobante contable de ${titulo}`}
-        className="max-h-[85dvh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
+        className="max-h-[85dvh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
@@ -4272,14 +4273,14 @@ function DialogoComprobante({
               <table className="w-full text-sm">
                 <thead className="bg-muted/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2">Línea</th>
+                    <th className="w-px px-3 py-2">Línea</th>
                     <th className="px-3 py-2">Cuenta</th>
-                    <th className="px-3 py-2 text-right">Debe $</th>
-                    <th className="px-3 py-2 text-right">Haber $</th>
-                    <th className="border-l border-border px-3 py-2">Proveedor</th>
-                    <th className="px-3 py-2">Tipo de documento</th>
-                    <th className="px-3 py-2">Número</th>
-                    <th className="px-3 py-2">Vencimiento</th>
+                    <th className="w-px whitespace-nowrap px-3 py-2 text-right">Debe $</th>
+                    <th className="w-px whitespace-nowrap px-3 py-2 text-right">Haber $</th>
+                    <th className="w-[30%] border-l border-border px-3 py-2">Proveedor</th>
+                    <th className="w-px px-3 py-2" title="Tipo de documento">Tipo</th>
+                    <th className="w-px px-3 py-2">Número</th>
+                    <th className="w-px px-3 py-2">Vencimiento</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -4290,7 +4291,7 @@ function DialogoComprobante({
                         <span className="font-semibold">{l.nombre || l.cuenta}</span>
                         <span className="block text-[11px] text-muted-foreground">
                           {l.nombre ? l.cuenta : ""}
-                          {l.glosa ? `${l.nombre ? " · " : ""}${l.glosa}` : ""}
+                          {l.glosa && !mismoTexto(l.glosa, datos.comentario) ? `${l.nombre ? " · " : ""}${l.glosa}` : ""}
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{clp(l.debe)}</td>
