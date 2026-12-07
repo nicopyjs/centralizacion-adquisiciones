@@ -954,7 +954,21 @@ export type ComprobanteContable = {
   /** "YYYY-MM-DD" */
   fecha: string;
   comentario: string;
-  lineas: { linea: number; cuenta: string; nombre: string; debe: number; haber: number; glosa: string }[];
+  lineas: {
+    linea: number;
+    cuenta: string;
+    nombre: string;
+    debe: number;
+    haber: number;
+    glosa: string;
+    /** Ficha de la línea (RUT) y el documento que referencia; "" si no tiene. */
+    rut: string;
+    proveedor: string;
+    tipoDoc: string;
+    numeroDoc: string;
+    /** "YYYY-MM-DD" */
+    vence: string;
+  }[];
   totalDebe: number;
   totalHaber: number;
 };
@@ -982,6 +996,30 @@ async function nombresDeCuentas(): Promise<Map<string, string>> {
   return nombres;
 }
 
+const nombresPorRut = new Map<string, string>();
+
+/**
+ * Nombre del proveedor de un RUT. El comprobante solo trae el RUT (`fileId`), así
+ * que se toma de sus OC de los últimos 2 años; "" si no tiene ninguna.
+ */
+async function nombreDeProveedor(rut: string): Promise<string> {
+  const guardado = nombresPorRut.get(rut);
+  if (guardado) return guardado;
+  const hoy = new Date();
+  const desde = new Date(hoy.getTime() - 730 * 864e5).toISOString().slice(0, 10);
+  try {
+    const r = await llamar<{ data?: { providerName?: string; providerLegalCode?: string }[] }>(
+      `/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hoy.toISOString().slice(0, 10)}&ItemsPerPage=1&Page=0&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
+    );
+    const o = r.data?.[0];
+    const nombre = o?.providerLegalCode === rut ? (o.providerName ?? "").trim() : "";
+    if (nombre) nombresPorRut.set(rut, nombre);
+    return nombre;
+  } catch {
+    return "";
+  }
+}
+
 /** Comprobante contable (solo lectura): cabecera y líneas con el nombre de cada cuenta. */
 export async function comprobanteContable(
   tipo: string,
@@ -992,15 +1030,17 @@ export async function comprobanteContable(
     llamar<{
       success?: boolean;
       header?: { voucherType?: string; number?: number; date?: string; comment?: string | null } | null;
-      detail?:
-        | { detailLine: number; accountCode?: string; debit?: number; credit?: number; comment?: string | null }[]
-        | null;
+      detail?: (LineaVoucher & { detailLine: number })[] | null;
     }>(
       `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(tipo)}&Number=${numero}&FiscalYear=${anio}&Isopening=false`
     ),
     nombresDeCuentas(),
   ]);
   if (!v.header) return null;
+  const ruts = [...new Set((v.detail ?? []).map((d) => (d.fileId ?? "").trim()).filter(Boolean))];
+  const proveedores = new Map(
+    await Promise.all(ruts.map(async (rut) => [rut, await nombreDeProveedor(rut)] as const))
+  );
   const lineas = (v.detail ?? []).map((d) => ({
     linea: d.detailLine,
     cuenta: d.accountCode ?? "",
@@ -1008,6 +1048,11 @@ export async function comprobanteContable(
     debe: Number(d.debit) || 0,
     haber: Number(d.credit) || 0,
     glosa: (d.comment ?? "").trim(),
+    rut: (d.fileId ?? "").trim(),
+    proveedor: proveedores.get((d.fileId ?? "").trim()) ?? "",
+    tipoDoc: (d.documentType ?? "").trim(),
+    numeroDoc: limpioNum(d.documentNumber) === "0" ? "" : limpioNum(d.documentNumber),
+    vence: venceDe(d.documentExpirationDate),
   }));
   return {
     tipo: v.header.voucherType ?? tipo,

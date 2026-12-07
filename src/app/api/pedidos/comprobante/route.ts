@@ -36,7 +36,7 @@ export async function GET(request: Request) {
       ({ tipo, numero, anio } = c);
     }
 
-    if (!/^[A-Za-z0-9_]{1,30}$/.test(tipo) || !Number.isInteger(numero) || numero <= 0 || !Number.isInteger(anio) || anio < 2000 || anio > 2100) {
+    if (!/^[\p{L}\p{N}_ .-]{1,40}$/u.test(tipo) || !Number.isInteger(numero) || numero <= 0 || !Number.isInteger(anio) || anio < 2000 || anio > 2100) {
       return NextResponse.json({ error: "Datos del comprobante inválidos." }, { status: 400 });
     }
     const comprobante = await comprobanteContable(tipo, numero, anio);

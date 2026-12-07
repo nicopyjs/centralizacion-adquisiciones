@@ -4153,7 +4153,19 @@ type ComprobanteUI = {
   numero: string;
   fecha: string;
   comentario: string;
-  lineas: { linea: number; cuenta: string; nombre: string; debe: number; haber: number; glosa: string }[];
+  lineas: {
+    linea: number;
+    cuenta: string;
+    nombre: string;
+    debe: number;
+    haber: number;
+    glosa: string;
+    rut: string;
+    proveedor: string;
+    tipoDoc: string;
+    numeroDoc: string;
+    vence: string;
+  }[];
   totalDebe: number;
   totalHaber: number;
 };
@@ -4209,7 +4221,7 @@ function DialogoComprobante({
         role="dialog"
         aria-modal="true"
         aria-label={`Comprobante contable de ${titulo}`}
-        className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
+        className="max-h-[85dvh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
@@ -4264,6 +4276,10 @@ function DialogoComprobante({
                     <th className="px-3 py-2">Cuenta</th>
                     <th className="px-3 py-2 text-right">Debe $</th>
                     <th className="px-3 py-2 text-right">Haber $</th>
+                    <th className="border-l border-border px-3 py-2">Proveedor</th>
+                    <th className="px-3 py-2">Tipo de documento</th>
+                    <th className="px-3 py-2">Número</th>
+                    <th className="px-3 py-2">Vencimiento</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -4279,6 +4295,13 @@ function DialogoComprobante({
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{clp(l.debe)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{clp(l.haber)}</td>
+                      <td className="border-l border-border px-3 py-2">
+                        {l.proveedor || l.rut || "—"}
+                        {l.proveedor && <span className="block text-[11px] text-muted-foreground">{l.rut}</span>}
+                      </td>
+                      <td className="px-3 py-2">{l.tipoDoc || "—"}</td>
+                      <td className="px-3 py-2 tabular-nums">{l.numeroDoc || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{fechaCL(l.vence)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -4289,6 +4312,7 @@ function DialogoComprobante({
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{clp(datos.totalDebe)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{clp(datos.totalHaber)}</td>
+                    <td className="border-l border-border" colSpan={4} />
                   </tr>
                 </tfoot>
               </table>
