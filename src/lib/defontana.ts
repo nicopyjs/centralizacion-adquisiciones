@@ -1546,7 +1546,7 @@ export type CrearOCInput = {
  */
 export async function crearOC(
   input: CrearOCInput
-): Promise<{ numero: number; omitidos: string[] }> {
+): Promise<{ numero: number; omitidos: string[]; motivos: string[] }> {
   const details = input.lineas.map((l) => ({
     isService: false,
     productID: l.codigo,
@@ -1572,6 +1572,7 @@ export async function crearOC(
     { name: "Código Pedido", value: input.codigoPedido },
   ];
   const omitidos: string[] = [];
+  const motivos: string[] = [];
   const dia = (ymd: string) => `${ymd}T00:00:00`;
 
   for (let intento = 0; intento < 5; intento++) {
@@ -1606,12 +1607,13 @@ export async function crearOC(
       },
     });
     const numero = Number(r.number);
-    if (r.success && numero) return { numero, omitidos };
+    if (r.success && numero) return { numero, omitidos, motivos };
     const msg = r.exceptionMessage || r.message || "Defontana rechazó la OC.";
     const campo = /campo(?: personalizado)? '([^']+)'/.exec(msg)?.[1];
     const rechazado = customFields.find((c) => c.name === campo && c.value);
     if (rechazado && rechazado.name !== "Código Pedido") {
       omitidos.push(rechazado.name);
+      motivos.push(msg);
       // Se vacía en vez de sacarlo, para no correr el orden de los demás.
       rechazado.value = "";
       continue;
