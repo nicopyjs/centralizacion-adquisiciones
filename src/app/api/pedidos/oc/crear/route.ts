@@ -222,7 +222,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const { numero, omitidos } = await crearOC({
+    const { numero, omitidos, motivos } = await crearOC({
       proveedorRut: formatearRut(proveedor),
       centroNegocio: centro,
       condicionPago,
@@ -264,6 +264,7 @@ export async function POST(request: Request) {
       oc: numero,
       filas: lineas.map((l) => l.fila),
       omitidos,
+      motivos,
       articulosCreados,
     });
   } catch (err) {

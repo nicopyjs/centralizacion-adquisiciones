@@ -4967,6 +4967,7 @@ function DialogoCrearOC({
   const [creada, setCreada] = useState<{
     oc: number;
     omitidos: string[];
+    motivos: string[];
     articulos: { fila: number; codigo: string; categoria: string }[];
   } | null>(null);
 
@@ -5074,6 +5075,7 @@ function DialogoCrearOC({
       setCreada({
         oc: d.oc,
         omitidos: d.omitidos ?? [],
+        motivos: d.motivos ?? [],
         articulos: d.articulosCreados ?? [],
       });
     } catch (e) {
@@ -5153,6 +5155,14 @@ function DialogoCrearOC({
                   ))}
                 </ul>
                 <p className="mt-1 text-xs">Defontana no deja enviar estos campos desde la app.</p>
+                {creada.motivos.length > 0 && (
+                  <div className="mt-1 select-all text-xs">
+                    <p>Respuesta de Defontana:</p>
+                    {creada.motivos.map((motivo, i) => (
+                      <p key={i} className="font-mono">{motivo}</p>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             <div className="flex justify-end pt-2">
