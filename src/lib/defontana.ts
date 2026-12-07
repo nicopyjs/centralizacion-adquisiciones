@@ -9,7 +9,7 @@
  *                         hay que pedirla explícitamente.
  */
 
-import { CLASIFICADORES_1, CLASIFICADORES_2 } from "@/lib/clasificadores";
+import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
 
 export type Ambiente = "pruebas" | "produccion";
 
@@ -1514,14 +1514,6 @@ const DESPACHO_NEB = {
   dispatchCountry: "CL",
 };
 
-/**
- * "06 RCT - Refacciones de Central Térmica" → "06RCT", como guarda Defontana el
- * clasificador en las OC creadas a mano (verificado en la OC 4753).
- */
-export function clasificadorOC(valor: string | undefined): string {
-  return (valor ?? "").split(" - ")[0].replace(/\s+/g, "");
-}
-
 export type CrearOCInput = {
   proveedorRut: string;
   centroNegocio: string;
@@ -1545,10 +1537,10 @@ export type CrearOCInput = {
  * "Main API v1"; probado en `replapi` el 2026-11-24). Queda en «Ingresado»
  * (approveState PC): alguien la aprueba en Defontana.
  *
- * Campos personalizados: «Código Pedido» se acepta. Clasificador 1/2 los
- * rechaza `replapi` con «excede el máximo permitido de 0 caracteres» (el campo
- * no tiene largo configurado en Defontana) y a nivel de línea se ignoran en
- * silencio. Por eso, si Defontana rechaza un campo personalizado por nombre, se
+ * Campos personalizados: «Código Pedido» se acepta. Los de lista (Clasificador
+ * 1/2, Estado, Tipo Compra) los rechaza Defontana con «excede el máximo
+ * permitido de 0 caracteres»; a nivel de línea se ignoran y UpdatePurchaseOrder
+ * no los recibe (probado en `replapi` el 2026-12-07). Por eso, si Defontana rechaza un campo personalizado por nombre, se
  * reintenta sin él y se devuelve en `omitidos` para que se complete a mano.
  */
 export async function crearOC(

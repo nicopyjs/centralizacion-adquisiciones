@@ -29,3 +29,17 @@ export const CLASIFICADORES_2 = [
   "09 CLI - Climatización",
   "10 GNR - General Empresa",
 ];
+
+// Códigos que en la lista de Defontana (Configuración Compras → Campos) se
+// llaman distinto que acá (revisado el 2026-12-07).
+const EN_DEFONTANA: Record<string, string> = {
+  "04STT": "4STT",
+  "13CDI": "13B2C",
+  "14B2C": "14CCM",
+};
+
+/** "06 RCT - Refacciones de Central Térmica" → "06RCT", como aparece en la lista de Defontana. */
+export function clasificadorOC(valor: string | undefined): string {
+  const codigo = (valor ?? "").split(" - ")[0].replace(/\s+/g, "");
+  return EN_DEFONTANA[codigo] ?? codigo;
+}
