@@ -1318,7 +1318,8 @@ export async function detalleFacturasOC(numeroOC: number): Promise<DetalleFactur
         fiscalYear?: string | number;
       } | null = null;
       for (let pagina = 0; pagina < 5 && /^\d{4}-\d{2}-\d{2}$/.test(dia); pagina++) {
-        const l = await llamar<{
+        // Sin esta fila no hay saldo: si la consulta falla, se intenta una vez más.
+        const pedir = () => llamar<{
           data?: {
             data?: {
               providerLegalCode?: string;
@@ -1334,7 +1335,8 @@ export async function detalleFacturasOC(numeroOC: number): Promise<DetalleFactur
           } | null;
         }>(
           `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${dia}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
-        ).catch(() => null);
+        );
+        const l = await pedir().catch(pedir).catch(() => null);
         const filas = l?.data?.data ?? [];
         fila =
           filas.find(
@@ -1393,7 +1395,8 @@ export async function detalleFacturasOC(numeroOC: number): Promise<DetalleFactur
         pagos,
         busquedaCompleta,
       };
-      if (busquedaCompleta) cacheDetalleFactura.set(clave, { datos, ts: Date.now() });
+      // Un resultado sin saldo es una consulta fallida: no se recuerda.
+      if (busquedaCompleta && saldo !== null) cacheDetalleFactura.set(clave, { datos, ts: Date.now() });
       return datos;
     })
   );
