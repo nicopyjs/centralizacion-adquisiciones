@@ -4011,14 +4011,16 @@ function DialogoPagos({ oc, onCerrar }: { oc: string; onCerrar: () => void }) {
                     </p>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${
-                        pagada
+                        f.saldo === null
+                          ? "bg-muted text-muted-foreground ring-border"
+                          : pagada
                           ? "bg-white text-emerald-800 ring-emerald-600"
                           : parcial
                             ? "bg-amber-100 text-amber-900 ring-amber-600"
                             : "bg-red-100 text-red-800 ring-red-500"
                       }`}
                     >
-                      {pagada ? "✓ Pagada" : parcial ? "⚠ Pago parcial" : "⚠ Por pagar"}
+                      {f.saldo === null ? "Sin dato de pago" : pagada ? "✓ Pagada" : parcial ? "⚠ Pago parcial" : "⚠ Por pagar"}
                     </span>
                   </div>
                   <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
@@ -4063,7 +4065,9 @@ function DialogoPagos({ oc, onCerrar }: { oc: string; onCerrar: () => void }) {
                     <p className={labelClass}>Pagos registrados</p>
                     {f.pagos.length === 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {f.saldo !== null && f.saldo >= f.total - 1
+                        {f.saldo === null
+                          ? "No pude leer el saldo en Defontana. Cierra esta ventana y vuelve a abrirla."
+                          : f.saldo >= f.total - 1
                           ? "Sin pagos registrados."
                           : "No encontré el comprobante de pago en Defontana."}
                       </p>
