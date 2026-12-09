@@ -7007,7 +7007,13 @@ function Detalle({
                       {it.nombre}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                      <span title={it.categoria || undefined}>{it.codigo}</span>
+                      {it.codigo === CODIGO_ARTICULO_MANUAL ? (
+                        <span className="rounded border-2 border-red-600 bg-red-600 px-1.5 py-px text-[11px] font-extrabold uppercase tracking-wider text-white shadow-sm">
+                          MANUAL
+                        </span>
+                      ) : (
+                        <span title={it.categoria || undefined}>{it.codigo}</span>
+                      )}
                       {!it.ocAsociada && !it.anulado && (
                         <span className="rounded-full bg-muted px-2 py-px text-[11px] font-semibold text-secondary">
                           Sin OC
