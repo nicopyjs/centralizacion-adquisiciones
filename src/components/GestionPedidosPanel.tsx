@@ -6,7 +6,13 @@ import ChatPedido, { InsigniaChat, useChatNoLeidos } from "@/components/ChatPedi
 import CorreoFaltante from "@/components/CorreoFaltante";
 import ReportarCorreo from "@/components/ReportarCorreo";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
-import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
+import {
+  CLASIFICADORES_1,
+  CLASIFICADORES_2,
+  ESTADOS_OC,
+  TIPOS_COMPRA_OC,
+  clasificadorOC,
+} from "@/lib/clasificadores";
 import { fechaEntregaAYMD } from "@/lib/fechas";
 import {
   AVISO_RECEPCION,
@@ -4962,6 +4968,11 @@ function DialogoCrearOC({
   );
   const [exenta, setExenta] = useState(false);
   const [precios, setPrecios] = useState<Record<number, string>>({});
+  // Campos personalizables de la OC (se pueden editar antes de crearla).
+  const [clasif1, setClasif1] = useState(pedido.clasificador1);
+  const [clasif2, setClasif2] = useState(pedido.clasificador2);
+  const [estadoOC, setEstadoOC] = useState("");
+  const [tipoCompra, setTipoCompra] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [creada, setCreada] = useState<{
@@ -5060,6 +5071,10 @@ function DialogoCrearOC({
           condicionPago: condicion,
           fechaRecepcion,
           exenta,
+          clasificador1: clasif1,
+          clasificador2: clasif2,
+          estado: estadoOC,
+          tipoCompra,
           lineas: items.map((i) => ({
             fila: i.fila,
             precio: num(i.fila),
@@ -5149,7 +5164,15 @@ function DialogoCrearOC({
                     <li key={campo}>
                       {campo}:{" "}
                       <strong className="select-all">
-                        {clasificadorOC(campo === "Clasificador 1" ? pedido.clasificador1 : pedido.clasificador2) || "—"}
+                        {(campo === "Clasificador 1"
+                          ? clasificadorOC(clasif1)
+                          : campo === "Clasificador 2"
+                            ? clasificadorOC(clasif2)
+                            : campo === "Estado"
+                              ? estadoOC
+                              : campo === "Tipo Compra"
+                                ? tipoCompra
+                                : "") || "—"}
                       </strong>
                     </li>
                   ))}
@@ -5219,9 +5242,7 @@ function DialogoCrearOC({
         ) : (
           <>
             <p className="mt-2 text-xs text-muted-foreground">
-              Centro de negocio: <b>{pedido.centroNegocio || "—"}</b> · Clasif. 1:{" "}
-              <b>{pedido.clasificador1 || "—"}</b> · Clasif. 2:{" "}
-              <b>{pedido.clasificador2 || "—"}</b> (del pedido)
+              Centro de negocio: <b>{pedido.centroNegocio || "—"}</b> (del pedido)
             </p>
 
             <p className={`${labelClass} mt-4`}>Proveedor</p>
@@ -5316,6 +5337,60 @@ function DialogoCrearOC({
                   onChange={(e) => setFechaRecepcion(e.target.value)}
                 />
               </label>
+            </div>
+
+            <p className={`${labelClass} mt-4`}>Campos personalizables (se envían a Defontana)</p>
+            <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-3">
+              <div className="block">
+                <span className={labelClass}>Orden de Compra</span>
+                <div className="flex h-10 items-center rounded-lg border border-dashed border-border bg-muted px-3 text-xs text-muted-foreground">
+                  N° de la OC (Defontana lo asigna)
+                </div>
+              </div>
+              <label className="block">
+                <span className={labelClass}>Clasificador 1</span>
+                <select className={inputClass} value={clasif1} disabled={enviando} onChange={(e) => setClasif1(e.target.value)}>
+                  <option value="">— sin enviar —</option>
+                  {clasif1 && !CLASIFICADORES_1.includes(clasif1) && <option value={clasif1}>{clasif1}</option>}
+                  {CLASIFICADORES_1.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Clasificador 2</span>
+                <select className={inputClass} value={clasif2} disabled={enviando} onChange={(e) => setClasif2(e.target.value)}>
+                  <option value="">— sin enviar —</option>
+                  {clasif2 && !CLASIFICADORES_2.includes(clasif2) && <option value={clasif2}>{clasif2}</option>}
+                  {CLASIFICADORES_2.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Estado</span>
+                <select className={inputClass} value={estadoOC} disabled={enviando} onChange={(e) => setEstadoOC(e.target.value)}>
+                  <option value="">— sin enviar —</option>
+                  {ESTADOS_OC.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Tipo Compra</span>
+                <select className={inputClass} value={tipoCompra} disabled={enviando} onChange={(e) => setTipoCompra(e.target.value)}>
+                  <option value="">— sin enviar —</option>
+                  {TIPOS_COMPRA_OC.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="block">
+                <span className={labelClass}>Código Pedido</span>
+                <div className="flex h-10 items-center rounded-lg border border-border bg-muted px-3 text-sm font-semibold">
+                  {pedido.pedidoId}
+                </div>
+              </div>
             </div>
 
             <p className={`${labelClass} mt-4`}>Artículos y precio neto unitario</p>

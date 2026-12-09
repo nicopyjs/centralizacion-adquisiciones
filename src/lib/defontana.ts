@@ -1528,6 +1528,9 @@ export type CrearOCInput = {
   codigoPedido: string;
   clasificador1?: string;
   clasificador2?: string;
+  /** Campos personalizados de lista; vacío = no se envía. */
+  estado?: string;
+  tipoCompra?: string;
   /** `precio` es el neto unitario en pesos. */
   lineas: { codigo: string; cantidad: number; precio: number; comentario?: string }[];
 };
@@ -1537,12 +1540,12 @@ export type CrearOCInput = {
  * "Main API v1"; probado en `replapi` el 2026-11-24). Queda en «Ingresado»
  * (approveState PC): alguien la aprueba en Defontana.
  *
- * Campos personalizados: «Código Pedido» se acepta. Los de lista (Clasificador
- * 1/2, Estado, Tipo Compra) los rechaza Defontana con «excede el máximo
- * permitido de 0 caracteres»; a nivel de línea se ignoran y UpdatePurchaseOrder
- * no los recibe (probado en `replapi` el 2026-12-07). Por eso, si Defontana rechaza un campo personalizado por nombre, se
- * reintenta con ese campo vacío y se devuelve en `omitidos` para que se complete
- * a mano. Defontana avisó que corregirá esto primero en `replapi`.
+ * Campos personalizados: desde la mejora de Defontana en `replapi` (2026-12-09)
+ * aceptan Clasificador 1/2, Estado y Tipo Compra, pero rechazan un valor vacío
+ * («'' no es una opción válida»): solo se envían los que tienen valor, en el orden
+ * del ERP. «Orden de Compra» no se envía (el N° se conoce recién al crearla). Si
+ * Defontana rechaza un campo por nombre, se reintenta sin él y se informa en
+ * `omitidos` para completarlo a mano.
  */
 export async function crearOC(
   input: CrearOCInput
@@ -1561,16 +1564,14 @@ export async function crearOC(
   const iva = input.exenta ? 0 : Math.round(neto * 0.19);
   const c1 = clasificadorOC(input.clasificador1);
   const c2 = clasificadorOC(input.clasificador2);
-  // Van todos y en el orden configurado en el ERP para FCA (indicado por soporte
-  // de Defontana el 2026-12-07); los que la app no llena van vacíos.
+  // Solo los que tienen valor, en el orden configurado en el ERP para FCA.
   const customFields = [
-    { name: "Orden de Compra", value: "" },
     { name: "Clasificador 1", value: c1 },
     { name: "Clasificador 2", value: c2 },
-    { name: "Estado", value: "" },
-    { name: "Tipo Compra", value: "" },
+    { name: "Estado", value: (input.estado ?? "").trim() },
+    { name: "Tipo Compra", value: (input.tipoCompra ?? "").trim() },
     { name: "Código Pedido", value: input.codigoPedido },
-  ];
+  ].filter((c) => c.value);
   const omitidos: string[] = [];
   const motivos: string[] = [];
   const dia = (ymd: string) => `${ymd}T00:00:00`;
@@ -1610,12 +1611,11 @@ export async function crearOC(
     if (r.success && numero) return { numero, omitidos, motivos };
     const msg = r.exceptionMessage || r.message || "Defontana rechazó la OC.";
     const campo = /campo(?: personalizado)? '([^']+)'/.exec(msg)?.[1];
-    const rechazado = customFields.find((c) => c.name === campo && c.value);
-    if (rechazado && rechazado.name !== "Código Pedido") {
-      omitidos.push(rechazado.name);
+    const idx = customFields.findIndex((c) => c.name === campo);
+    if (idx >= 0 && customFields[idx].name !== "Código Pedido") {
+      omitidos.push(customFields[idx].name);
       motivos.push(msg);
-      // Se vacía en vez de sacarlo, para no correr el orden de los demás.
-      rechazado.value = "";
+      customFields.splice(idx, 1);
       continue;
     }
     throw new Error(msg);

@@ -43,3 +43,15 @@ export function clasificadorOC(valor: string | undefined): string {
   const codigo = (valor ?? "").split(" - ")[0].replace(/\s+/g, "");
   return EN_DEFONTANA[codigo] ?? codigo;
 }
+
+// Opciones de los campos personalizados «Estado» y «Tipo Compra» de la OC
+// (listas del ERP de Defontana, vistas el 2026-12-09).
+export const ESTADOS_OC = [
+  "Pagada con Cheque",
+  "Pagada con Tarjeta Crédito",
+  "Pagada en RindeGastos",
+  "Pagada cargo Bancario",
+  "Crédito",
+];
+
+export const TIPOS_COMPRA_OC = ["Facturas por recibir", "Costo Directo"];

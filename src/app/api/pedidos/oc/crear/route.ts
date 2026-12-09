@@ -13,6 +13,12 @@ import {
   unidadesArticulo,
 } from "@/lib/defontana";
 import {
+  CLASIFICADORES_1,
+  CLASIFICADORES_2,
+  ESTADOS_OC,
+  TIPOS_COMPRA_OC,
+} from "@/lib/clasificadores";
+import {
   articulosSheetId,
   asegurarColumnas,
   batchWriteRanges,
@@ -80,6 +86,10 @@ export async function POST(request: Request) {
     fechaRecepcion?: unknown;
     exenta?: unknown;
     lineas?: unknown;
+    clasificador1?: unknown;
+    clasificador2?: unknown;
+    estado?: unknown;
+    tipoCompra?: unknown;
   };
   try {
     body = await request.json();
@@ -90,6 +100,15 @@ export async function POST(request: Request) {
   const proveedor = str(body.proveedor);
   const condicionPago = str(body.condicionPago);
   const fechaRecepcion = str(body.fechaRecepcion);
+  // Campos personalizables editados en el diálogo; vacío = se usa el del pedido / no se envía.
+  const estado = str(body.estado);
+  const tipoCompra = str(body.tipoCompra);
+  if (
+    (estado && !ESTADOS_OC.includes(estado)) ||
+    (tipoCompra && !TIPOS_COMPRA_OC.includes(tipoCompra))
+  ) {
+    return NextResponse.json({ error: "Estado o Tipo Compra inválido." }, { status: 400 });
+  }
   const entradas = (Array.isArray(body.lineas) ? body.lineas : []).map((l) => {
     const o = (l ?? {}) as { fila?: unknown; precio?: unknown; categoriaId?: unknown; unidad?: unknown };
     return {
@@ -222,6 +241,15 @@ export async function POST(request: Request) {
       }
     }
 
+    const clasif1 = "clasificador1" in body ? str(body.clasificador1) : str(cabecera[7]);
+    const clasif2 = "clasificador2" in body ? str(body.clasificador2) : str(cabecera[8]);
+    if (
+      (clasif1 && clasif1 !== str(cabecera[7]) && !CLASIFICADORES_1.includes(clasif1)) ||
+      (clasif2 && clasif2 !== str(cabecera[8]) && !CLASIFICADORES_2.includes(clasif2))
+    ) {
+      return NextResponse.json({ error: "Clasificador inválido." }, { status: 400 });
+    }
+
     const { numero, omitidos, motivos } = await crearOC({
       proveedorRut: formatearRut(proveedor),
       centroNegocio: centro,
@@ -231,8 +259,10 @@ export async function POST(request: Request) {
       exenta: body.exenta === true,
       comentario: `Pedido ${pedidoId}`,
       codigoPedido: pedidoId,
-      clasificador1: str(cabecera[7]),
-      clasificador2: str(cabecera[8]),
+      clasificador1: clasif1,
+      clasificador2: clasif2,
+      estado,
+      tipoCompra,
       lineas: lineas.map(({ row, precio }) => ({
         codigo: str(row[11]),
         cantidad: Number(row[14]),
