@@ -290,7 +290,20 @@ export default function AprobacionOCPanel() {
             >
               Ver PDF
             </a>
-            {confirmando === oc.numero ? (
+            {Object.keys(oc.consultas).length > 0 ? (
+              <>
+                <span className="self-center text-xs font-semibold text-red-700">
+                  Resuelve las consultas para poder aprobar.
+                </span>
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex h-9 cursor-not-allowed items-center rounded-lg bg-muted px-4 text-sm font-bold text-muted-foreground"
+                >
+                  🔒 Aprobar
+                </button>
+              </>
+            ) : confirmando === oc.numero ? (
               <>
                 <button
                   type="button"
@@ -306,9 +319,7 @@ export default function AprobacionOCPanel() {
                   onClick={() => aprobar(oc.numero)}
                   className="inline-flex h-9 items-center rounded-lg bg-success px-4 text-sm font-bold text-white shadow-sm hover:opacity-90 disabled:opacity-60"
                 >
-                  {aprobando === oc.numero ? "Aprobando…" : `Confirmar: aprobar OC ${oc.numero} por ${clp(oc.total)}${
-                    Object.keys(oc.consultas).length > 0 ? " (tiene consultas abiertas)" : ""
-                  }`}
+                  {aprobando === oc.numero ? "Aprobando…" : `Confirmar: aprobar OC ${oc.numero} por ${clp(oc.total)}`}
                 </button>
               </>
             ) : (
