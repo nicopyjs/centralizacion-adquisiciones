@@ -120,6 +120,8 @@ export type OCPorAprobar = {
   creadaPor: string;
   /** Quien hizo el pedido (columna «Solicitante» de la planilla). */
   solicitante: string;
+  /** Área del pedido según la planilla; vacío si el folio no está en ella. */
+  areaPedido: string;
   ts: number;
 };
 
@@ -131,9 +133,12 @@ export type OCPorAprobar = {
 export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
   const [ingresadas, registro] = await Promise.all([ocsIngresadas(90), listarOCPendientes()]);
   const reg = new Map(registro.map((p) => [p.numero, p]));
-  const filas = await readRange(articulosSheetId(), "Pedidos!A2:C").catch(() => []);
-  const solicitanteDe = new Map(
-    filas.map((f) => [String(f[0] ?? "").trim(), String(f[2] ?? "").trim()])
+  const filas = await readRange(articulosSheetId(), "Pedidos!A2:D").catch(() => []);
+  const pedidoDe = new Map(
+    filas.map((f) => [
+      String(f[0] ?? "").trim(),
+      { solicitante: String(f[2] ?? "").trim(), area: String(f[3] ?? "").trim() },
+    ])
   );
   const lista = ingresadas
     .map((o): OCPorAprobar => {
@@ -143,7 +148,8 @@ export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
         numero: o.numero,
         area: p?.area || areaDeCentro(o.centro),
         folio,
-        solicitante: solicitanteDe.get(folio) ?? "",
+        solicitante: pedidoDe.get(folio)?.solicitante ?? "",
+        areaPedido: pedidoDe.get(folio)?.area ?? "",
         proveedor: o.proveedor,
         centro: o.centro,
         fecha: o.fecha,

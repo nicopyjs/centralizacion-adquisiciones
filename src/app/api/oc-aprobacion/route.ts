@@ -89,8 +89,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "La OC está anulada." }, { status: 409 });
     }
     console.log(`OC ${numero} aprobada por ${email}`);
-    // Si la OC nació en la app se avisa; si se creó directo en Defontana, solo se aprueba.
-    if (p) await cerrarOCAprobada(p).catch((err) =>
+    // Se avisa siempre que la OC tenga un pedido de la planilla. Si no nació en la app
+    // (sin registro), el correo sale desde la cuenta de quien aprueba.
+    const aviso =
+      p ??
+      (oc.folio && oc.areaPedido
+        ? {
+            numero,
+            folio: oc.folio,
+            area: oc.areaPedido,
+            proveedor: oc.proveedor || undefined,
+            enviadoPor: email!,
+            ts: Date.now(),
+          }
+        : null);
+    if (aviso) await cerrarOCAprobada(aviso).catch((err) =>
       console.error("Aviso de aprobación falló:", err instanceof Error ? err.message : err)
     );
     return NextResponse.json({ ok: true });
