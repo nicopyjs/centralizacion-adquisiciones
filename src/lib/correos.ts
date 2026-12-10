@@ -23,3 +23,18 @@ const EMAIL_AREA: Record<string, string> = {
 export function emailDeArea(label: string): string | null {
   return EMAIL_AREA[label.trim().toLowerCase()] ?? null;
 }
+
+/**
+ * Quien aprueba las OC de cada área en Defontana: recibe un correo aparte (fuera
+ * de la cadena del pedido) cuando una OC queda «Ingresado» esperando aprobación.
+ */
+const SUPERVISOR_OC: Record<string, string> = {
+  instalaciones: "felipe.bustos@nebchile.cl",
+  refacciones: "felipe.bustos@nebchile.cl",
+  "servicio técnico": "ercio@nebchile.cl",
+  "transición y postventa": "ercio@nebchile.cl",
+};
+
+export function supervisorOC(area: string): string | null {
+  return SUPERVISOR_OC[area.trim().toLowerCase()] ?? null;
+}

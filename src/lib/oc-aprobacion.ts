@@ -1,0 +1,67 @@
+import { avisarAlSolicitante } from "@/lib/avisos";
+import { db } from "@/lib/chat";
+import { detalleOC } from "@/lib/defontana";
+
+/**
+ * OC creadas desde la app que esperan aprobación en Defontana. Defontana no avisa
+ * cuando se aprueba una OC, así que un cron revisa estas OC y, cuando dejan de
+ * estar «Ingresado», avisa a quien hizo el pedido y a Adquisiciones.
+ */
+export type OCPendiente = {
+  numero: number;
+  folio: string;
+  area: string;
+  proveedor?: string;
+  /** Cuenta Google que creó la OC: de ahí sale el correo de aprobación. */
+  enviadoPor: string;
+  ts: number;
+};
+
+const INDICE = "ocpend:indice";
+const kOC = (n: number) => `ocpend:${n}`;
+const VIGENCIA_SEGUNDOS = 30 * 24 * 3600;
+
+export async function registrarOCPendiente(p: Omit<OCPendiente, "ts">): Promise<void> {
+  try {
+    await db().set(kOC(p.numero), { ...p, ts: Date.now() }, { ex: VIGENCIA_SEGUNDOS });
+    await db().sadd(INDICE, String(p.numero));
+  } catch (err) {
+    console.error("No se pudo registrar la OC pendiente:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** Revisa las OC pendientes; devuelve cuántas revisó y a cuántas les avisó. */
+export async function revisarOCPendientes(): Promise<{ revisadas: number; aprobadas: number }> {
+  const numeros = (await db().smembers(INDICE)) as (string | number)[];
+  let aprobadas = 0;
+  for (const n of numeros) {
+    const numero = Number(n);
+    const p = await db().get<OCPendiente>(kOC(numero));
+    if (!p) {
+      await db().srem(INDICE, String(n)); // venció la vigencia
+      continue;
+    }
+    const d = await detalleOC(numero).catch(() => null);
+    if (!d || d.estado === "Ingresado") continue;
+    if (d.estado !== "Anulado") {
+      aprobadas++;
+      await avisarAlSolicitante(
+        p.folio,
+        p.area,
+        `se aprobó la OC ${numero}${p.proveedor ? ` (${p.proveedor})` : ""} de tu pedido.`,
+        { clave: `oc-aprobada:${numero}`, ttlSegundos: 7 * 24 * 3600 },
+        {
+          titulo: `Se aprobó la OC ${numero}`,
+          introCorreo: `Se aprobó la OC ${numero}${p.proveedor ? ` a ${p.proveedor}` : ""} de tu pedido ${p.folio}. Adjuntamos el PDF.`,
+          pdfOC: numero,
+          correo: true,
+          conAdquisiciones: true,
+          enviarDesde: p.enviadoPor,
+        }
+      );
+    }
+    await db().del(kOC(numero));
+    await db().srem(INDICE, String(n));
+  }
+  return { revisadas: numeros.length, aprobadas };
+}

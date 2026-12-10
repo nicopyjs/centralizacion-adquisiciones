@@ -1,6 +1,6 @@
 import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type PlantillaCorreo, correoHtml, logoIncrustado } from "@/lib/correo-html";
-import { DESTINATARIO_ADQUISICIONES, emailDeArea } from "@/lib/correos";
+import { DESTINATARIO_ADQUISICIONES, supervisorOC } from "@/lib/correos";
 import { armarReporte, htmlReporte, textoReporte } from "@/lib/reporte-pedido";
 import { pdfDeOC } from "@/lib/defontana";
 import {
@@ -32,6 +32,16 @@ export type DetalleAviso = {
   /** N° de OC cuyo PDF imprimible (el de Defontana) se adjunta al correo; si no se obtiene, sale sin él. */
   pdfOC?: number;
   listas?: PlantillaCorreo["listas"];
+  /**
+   * El correo en la cadena del pedido solo sale si esto es true: para no llenar la
+   * cadena, solo cuatro hitos lo piden (OC creada, OC aprobada, PE_CD y el pedido
+   * mismo). El resto de los avisos queda únicamente en el chat.
+   */
+  correo?: boolean;
+  /** Además de quien hizo el pedido, va a Adquisiciones (p. ej. al aprobarse la OC). */
+  conAdquisiciones?: boolean;
+  /** Cuenta desde la que sale el correo; por defecto, la de la sesión (para procesos sin sesión, como el cron). */
+  enviarDesde?: string;
 };
 
 export type LineaRecepcion = { nombre: string; unidad: string; pedida: number; recibida: number };
@@ -84,25 +94,28 @@ export function resumenRecepcion(lineas: LineaRecepcion[]): {
  * aviso. Sale desde la cuenta Google de quien ejecuta la acción en el panel;
  * sin Google conectado, o en un pedido sin cadena registrada (los anteriores a
  * que la app guardara el Message-ID), no sale nada y el aviso queda solo en el
- * chat. Para: quien envió el pedido y Adquisiciones; copia: el grupo del área.
+ * chat. Para: quien envió el pedido (y Adquisiciones si `conAdquisiciones`); sin copias.
  * Con AVISOS_CORREO=0 se apaga sin tocar el código.
  */
 async function avisarPorCorreo(
   folio: string,
-  area: string,
   texto: string,
   detalle?: DetalleAviso
 ): Promise<void> {
-  if (process.env.AVISOS_CORREO === "0") return;
-  const yo = await getGoogleEmail();
+  if (process.env.AVISOS_CORREO === "0" || !detalle?.correo) return;
+  const yo = detalle.enviarDesde ?? (await getGoogleEmail());
   if (!yo) return;
   const original = await leerCorreoPedido(folio);
   if (!original?.rfcMessageId) return;
 
   const sinYo = (l: string[]) => l.filter((a) => a !== yo);
-  const para = sinYo([...new Set([original.remitente, DESTINATARIO_ADQUISICIONES])]);
-  const emailArea = emailDeArea(area);
-  const cc = sinYo(emailArea && !para.includes(emailArea) ? [emailArea] : []);
+  // Solo a quien hizo el pedido (y Adquisiciones si se pide): nunca al grupo del área.
+  const para = sinYo([
+    ...new Set([
+      original.remitente,
+      ...(detalle.conAdquisiciones ? [DESTINATARIO_ADQUISICIONES] : []),
+    ]),
+  ]);
   if (para.length === 0) return;
 
   // El threadId es distinto en cada buzón: se busca por Message-ID. Si quien
@@ -150,7 +163,7 @@ async function avisarPorCorreo(
   }
   await enviarCorreo(yo, {
     para,
-    cc,
+    cc: [],
     asunto: asuntoRe(original.asunto),
     texto: cuerpoTexto,
     html,
@@ -200,7 +213,7 @@ export async function avisarAlSolicitante(
       ts: Date.now(),
       adjuntos: [],
     }),
-    avisarPorCorreo(folio, area, texto, detalle).catch((err) =>
+    avisarPorCorreo(folio, texto, detalle).catch((err) =>
       console.error("Aviso por correo falló:", err instanceof Error ? err.message : err)
     ),
   ]);
@@ -212,4 +225,56 @@ export function listarNombres(nombres: string[], max = 3): string {
   if (lista.length <= 1) return lista.join("");
   if (lista.length <= max) return `${lista.slice(0, -1).join(", ")} y ${lista[lista.length - 1]}`;
   return `${lista.slice(0, max).join(", ")} y ${lista.length - max} más`;
+}
+
+/**
+ * Correo aparte (fuera de la cadena del pedido) al supervisor que aprueba las OC
+ * del área: la OC quedó «Ingresado» y hay que aprobarla en Defontana. Lleva el
+ * PDF de la OC. Nunca lanza.
+ */
+export async function avisarSupervisorOC(p: {
+  numero: number;
+  folio: string;
+  area: string;
+  proveedor?: string;
+  enviarDesde: string;
+}): Promise<void> {
+  if (process.env.AVISOS_CORREO === "0") return;
+  try {
+    const para = supervisorOC(p.area);
+    if (!para) return;
+    const adjuntos: AdjuntoSaliente[] = [];
+    const datos = await pdfDeOC(p.numero).catch(() => null);
+    if (datos) adjuntos.push({ nombre: `OC ${p.numero}.pdf`, mime: "application/pdf", datos });
+    const intro = `Se creó la OC ${p.numero}${p.proveedor ? ` a ${p.proveedor}` : ""} del pedido ${p.folio} y está en estado «Ingresado»: falta tu aprobación en Defontana.`;
+    await enviarCorreo(p.enviarDesde, {
+      para: [para],
+      cc: [],
+      asunto: `Aprobar OC ${p.numero} · Pedido ${p.folio}`,
+      texto: [
+        "Estimado,",
+        "",
+        intro,
+        adjuntos.length > 0 ? "Adjuntamos el PDF de la OC." : "",
+        "",
+        "Este es un aviso automático del sistema de Centralización de Adquisiciones.",
+        "",
+        "Saludos,",
+        "Adquisiciones",
+      ].join("\n"),
+      html: correoHtml({
+        etiqueta: `Pedido ${p.folio}`,
+        titulo: `Falta aprobar la OC ${p.numero}`,
+        parrafos: [intro, adjuntos.length > 0 ? "Adjuntamos el PDF de la OC." : ""].filter(Boolean),
+        boton: {
+          texto: "Ver pedido",
+          url: `${ORIGEN_APP}/gestion-pedidos?pedido=${encodeURIComponent(p.folio)}`,
+        },
+      }),
+      imagenes: [logoIncrustado()],
+      adjuntos,
+    });
+  } catch (err) {
+    console.error("Correo al supervisor falló:", err instanceof Error ? err.message : err);
+  }
 }

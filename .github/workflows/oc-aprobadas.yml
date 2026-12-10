@@ -1,0 +1,19 @@
+# Vercel Hobby solo permite un cron al día; este workflow llama al mismo endpoint
+# cada 15 minutos para avisar rápido cuando se aprueba una OC en Defontana.
+# Requiere el secret CRON_SECRET (el mismo valor que la variable de Vercel).
+name: Avisar OC aprobadas
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Llamar al endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://centralizacion-adquisiciones.vercel.app/api/cron/oc-aprobadas

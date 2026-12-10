@@ -24,6 +24,8 @@ const PUBLICAS = [
   "/api/auth/google/login",
   "/api/auth/google/callback",
   "/api/auth/logout",
+  // Cron de Vercel: se autentica con CRON_SECRET dentro de la ruta.
+  "/api/cron/oc-aprobadas",
 ];
 
 export function proxy(request: NextRequest) {

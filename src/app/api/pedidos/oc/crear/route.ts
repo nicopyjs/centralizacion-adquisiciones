@@ -18,6 +18,9 @@ import {
   ESTADOS_OC,
   TIPOS_COMPRA_OC,
 } from "@/lib/clasificadores";
+import { avisarAlSolicitante, avisarSupervisorOC, listarNombres } from "@/lib/avisos";
+import { registrarOCPendiente } from "@/lib/oc-aprobacion";
+import { getGoogleEmail } from "@/lib/google-oauth";
 import {
   articulosSheetId,
   asegurarColumnas,
@@ -90,6 +93,7 @@ export async function POST(request: Request) {
     clasificador2?: unknown;
     estado?: unknown;
     tipoCompra?: unknown;
+    proveedorNombre?: unknown;
   };
   try {
     body = await request.json();
@@ -288,6 +292,27 @@ export async function POST(request: Request) {
         },
         { status: 502 }
       );
+    }
+    // Avisos (nunca fallan la creación): correo a quien hizo el pedido, correo aparte
+    // al supervisor que aprueba, y la OC queda en vigilancia hasta que se apruebe.
+    const area = str(cabecera[3]);
+    const proveedorNombre = str(body.proveedorNombre);
+    const yo = await getGoogleEmail().catch(() => null);
+    await avisarAlSolicitante(
+      pedidoId,
+      area,
+      `Adquisiciones creó la OC ${numero}${proveedorNombre ? ` (${proveedorNombre})` : ""} para tu pedido: ${listarNombres(lineas.map(({ row }) => str(row[12])))}. Queda pendiente de aprobación.`,
+      undefined,
+      {
+        titulo: "Se creó la OC de tu pedido",
+        introCorreo: `Adquisiciones creó la OC ${numero}${proveedorNombre ? ` a ${proveedorNombre}` : ""} para tu pedido. Queda pendiente de aprobación de un supervisor; te avisaremos cuando se apruebe. Adjuntamos el PDF.`,
+        pdfOC: numero,
+        correo: true,
+      }
+    );
+    if (yo) {
+      await avisarSupervisorOC({ numero, folio: pedidoId, area, proveedor: proveedorNombre || undefined, enviarDesde: yo });
+      await registrarOCPendiente({ numero, folio: pedidoId, area, proveedor: proveedorNombre || undefined, enviadoPor: yo });
     }
     return NextResponse.json({
       ok: true,
