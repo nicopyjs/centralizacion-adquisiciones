@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { areaLabel, getSesion } from "@/lib/auth";
 import { normArea } from "@/lib/chat";
 import { htmlDeSolicitud, logoIncrustado } from "@/lib/correo-html";
-import { DESTINATARIO_ADQUISICIONES } from "@/lib/correos";
+import { DESTINATARIO_ADQUISICIONES, emailDeArea } from "@/lib/correos";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
 import {
   GoogleAuthError,
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
     ].join("\n");
 
     const html = htmlDeSolicitud(cuerpo, articulos, new URL(request.url).origin);
-    const cc: string[] = []; // sin copia al grupo del área
+    const cc = [emailDeArea(area)].filter((a): a is string => !!a && a !== email);
 
     const enviado = await enviarCorreo(email, {
       para: [DESTINATARIO_ADQUISICIONES],
