@@ -12,6 +12,7 @@ import {
   recepcionOC,
   recepcionarOC,
 } from "@/lib/defontana";
+import { avisarAlSolicitante } from "@/lib/avisos";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
 import {
   articulosSheetId,
@@ -499,6 +500,35 @@ export async function POST(request: Request) {
           { status: 500 }
         );
       }
+    }
+
+    // Correo a quien hizo el pedido con toda la trazabilidad (pedido, OC, factura, PE_CD).
+    if (folioEntrada) {
+      const docs = [
+        { cantidad: "Pedido", nombre: pedidoId },
+        ...(oc ? [{ cantidad: "OC", nombre: String(oc.numero) }] : []),
+        ...(facturaNumero ? [{ cantidad: "Factura", nombre: String(facturaNumero) }] : []),
+        { cantidad: "PE_CD", nombre: String(folioEntrada) },
+      ];
+      await avisarAlSolicitante(
+        pedidoId,
+        str(cabecera[3]),
+        `ingresamos tu material con parte de entrada costo directo PE_CD ${folioEntrada}${oc ? ` (OC ${oc.numero})` : ""}${facturaNumero ? `, factura ${facturaNumero}` : ""}.`,
+        undefined,
+        {
+          titulo: "Tu material ya está ingresado",
+          introCorreo: "Ingresamos tu material con un parte de entrada costo directo. Estos son los documentos asociados:",
+          correo: true,
+          listas: [
+            { titulo: "Documentos", tono: "ok", items: docs },
+            {
+              titulo: "Artículos ingresados",
+              tono: "ok",
+              items: detalle.map((d) => ({ cantidad: `${d.cantidad}`, nombre: d.nombre })),
+            },
+          ],
+        }
+      );
     }
 
     return NextResponse.json({

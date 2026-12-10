@@ -6,7 +6,6 @@ import { conLogoEnLinea, logoIncrustado } from "@/lib/correo-html";
 import {
   DESTINATARIO_ADQUISICIONES,
   GERENCIA_EMAILS,
-  emailDeArea,
 } from "@/lib/correos";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
 import {
@@ -56,12 +55,8 @@ async function areaAccesible(folio: string): Promise<string | null | undefined> 
 function destinatarios(remitente: string, area: string, yo: string | null) {
   const sinYo = (l: string[]) => l.filter((a) => a !== yo);
   const para = sinYo([...new Set([remitente, DESTINATARIO_ADQUISICIONES])]);
-  const emailArea = emailDeArea(area);
-  const cc = sinYo(
-    [...new Set([...(emailArea ? [emailArea] : []), ...GERENCIA_EMAILS])].filter(
-      (a) => !para.includes(a)
-    )
-  );
+  // Sin el grupo del área: solo Gerencia va en copia.
+  const cc = sinYo([...new Set(GERENCIA_EMAILS)].filter((a) => !para.includes(a)));
   return { para, cc };
 }
 

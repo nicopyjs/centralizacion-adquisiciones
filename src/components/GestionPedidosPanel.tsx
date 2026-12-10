@@ -5068,6 +5068,7 @@ function DialogoCrearOC({
         body: JSON.stringify({
           pedidoId: pedido.pedidoId,
           proveedor: proveedor.rut,
+          proveedorNombre: proveedor.nombre,
           condicionPago: condicion,
           fechaRecepcion,
           exenta,

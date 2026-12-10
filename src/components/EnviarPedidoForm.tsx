@@ -209,7 +209,7 @@ const labelClass =
 const manualFieldClass =
   "h-11 md:h-9 rounded-lg border border-border bg-card px-3 text-base sm:text-sm text-card-foreground shadow-sm outline-none transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40";
 
-// El correo va directo a Adquisiciones, con copia (CC) al área destino.
+// El correo va directo a Adquisiciones (el área destino ya no va en copia).
 const DESTINATARIO_PRINCIPAL = "adquisiciones@nebchile.cl";
 // Cada área destino filtra los centros de negocio por el prefijo de su código
 // (columna C de la planilla de centros): RCT = Refacciones, SST = Servicio
@@ -480,7 +480,7 @@ function ConfirmarEnvioDialog({
             ))}
           </ul>
           <p className="mt-3 text-xs text-muted-foreground">
-            Para: {resumen.para} · CC: {resumen.cc}
+            Para: {resumen.para}{resumen.cc ? ` · CC: ${resumen.cc}` : ""}
           </p>
           </>
           )}
@@ -1214,9 +1214,9 @@ export default function EnviarPedidoForm({
     solicitante,
   ]);
 
-  // Directo a Adquisiciones; el área va en copia.
+  // Directo a Adquisiciones; sin copia al grupo del área (para no llenar la bandeja de todos).
   const para = DESTINATARIO_PRINCIPAL;
-  const cc = areaActual.email;
+  const cc = "";
 
   // /a/nebchile.cl/ fuerza la cuenta Workspace de NEB aunque el navegador
   // tenga una cuenta personal como principal (/u/0/).
