@@ -1,0 +1,139 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+type OCPendiente = {
+  numero: number;
+  folio: string;
+  area: string;
+  creadaPor: string;
+  ts: number;
+  proveedor: string;
+  centro: string;
+  fecha: string;
+  neto: number;
+  iva: number;
+  total: number;
+  lineas: { codigo: string; descripcion: string; cantidad: number; precio: number }[];
+};
+
+const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
+const ERP_OC = "https://erp.defontana.com/#/Compras/OrdenCompra/ListadoDocumentosV2";
+
+export default function AprobacionOCPanel() {
+  const [ocs, setOcs] = useState<OCPendiente[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(false);
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/oc-aprobacion", { cache: "no-store" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(r.status === 401 ? "Tu cuenta no tiene acceso a esta sección." : d.error);
+      setOcs(d.ocs ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo leer la lista.");
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    cargar();
+  }, [cargar]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-card-foreground">
+          {ocs ? `${ocs.length} OC por aprobar` : "Cargando…"}
+        </p>
+        <button
+          type="button"
+          onClick={cargar}
+          disabled={cargando}
+          className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-sm font-semibold hover:bg-muted disabled:opacity-60"
+        >
+          {cargando ? "Actualizando…" : "Actualizar"}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {ocs && ocs.length === 0 && !error && (
+        <p className="rounded-lg border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+          No hay OC esperando aprobación. 🎉
+        </p>
+      )}
+      {ocs?.map((oc) => (
+        <article key={oc.numero} className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-primary">
+                OC {oc.numero} · {oc.proveedor || "Proveedor"}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Pedido <b>{oc.folio}</b> · {oc.area} · {oc.centro || "sin centro"} · creada{" "}
+                {new Date(oc.ts).toLocaleDateString("es-CL")} por {oc.creadaPor}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-lg font-extrabold tabular-nums text-primary">{clp(oc.total)}</p>
+              <p className="text-[11px] text-muted-foreground">
+                Neto {clp(oc.neto)} · IVA {clp(oc.iva)}
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 overflow-x-auto rounded-lg border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-1.5">Artículo</th>
+                  <th className="w-20 px-3 py-1.5 text-right">Cant.</th>
+                  <th className="w-28 px-3 py-1.5 text-right">Precio neto</th>
+                  <th className="w-28 px-3 py-1.5 text-right">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {oc.lineas.map((l, i) => (
+                  <tr key={`${l.codigo}-${i}`}>
+                    <td className="px-3 py-1.5">
+                      {l.descripcion}
+                      <span className="block text-[11px] text-muted-foreground">{l.codigo}</span>
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{l.cantidad}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{clp(l.precio)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{clp(l.cantidad * l.precio)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <a
+              href={`/api/oc-aprobacion/pdf?numero=${oc.numero}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-sm font-semibold hover:bg-muted"
+            >
+              Ver PDF
+            </a>
+            <a
+              href={ERP_OC}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-sm font-bold text-accent-foreground shadow-sm hover:bg-accent-hover"
+            >
+              Aprobar en Defontana ↗
+            </a>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}

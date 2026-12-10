@@ -9,6 +9,7 @@ const TAB_GESTION = { href: "/gestion-pedidos", label: "Gestión de Pedidos" };
 const TAB_KPIS = { href: "/kpis", label: "KPIs" };
 const TAB_MIS_PEDIDOS = { href: "/mis-pedidos", label: "Pedidos del Área" };
 const TAB_USUARIOS = { href: "/usuarios", label: "Usuarios" };
+const TAB_APROBACION_OC = { href: "/aprobacion-oc", label: "Aprobación OC" };
 const TABS_BASE = [
   { href: "/enviar-pedido", label: "Enviar Pedido" },
   { href: "/materiales-menores", label: "Materiales Menores" },
@@ -19,6 +20,7 @@ export default function Navbar() {
   // Cada perfil ve solo su sección; sin sesión aparecen ambas.
   const [perfil, setPerfil] = useState<string | null>(null);
   const [admin, setAdmin] = useState(false);
+  const [aprobadorOC, setAprobadorOC] = useState(false);
   // Sin cuenta @nebchile.cl (maestros): solo ven Materiales Menores.
   const [anonimo, setAnonimo] = useState(false);
   // Pedidos de maestros esperando la aprobación de este supervisor.
@@ -31,6 +33,7 @@ export default function Navbar() {
         if (cancelado) return;
         setPerfil(d?.perfil ?? null);
         setAdmin(Boolean(d?.admin));
+        setAprobadorOC(Boolean(d?.aprobadorOC));
         setAnonimo(Boolean(d) && !d.googleEmail);
         if (d?.perfil && d.perfil !== "adquisiciones") {
           fetch("/api/pedidos/aprobacion?contar=1", { cache: "no-store" })
@@ -59,6 +62,7 @@ export default function Navbar() {
             : perfil === "adquisiciones"
               ? [TAB_GESTION, TAB_KPIS]
               : [TAB_MIS_PEDIDOS]),
+        ...(aprobadorOC ? [TAB_APROBACION_OC] : []),
       ];
   // Gestión de Pedidos usa todo el ancho; el navbar acompaña ese mismo ancho.
   const ancho =

@@ -65,3 +65,14 @@ export async function revisarOCPendientes(): Promise<{ revisadas: number; aproba
   }
   return { revisadas: numeros.length, aprobadas };
 }
+
+/** OC creadas desde la app que siguen esperando aprobación (la más nueva primero). */
+export async function listarOCPendientes(): Promise<OCPendiente[]> {
+  const numeros = (await db().smembers(INDICE)) as (string | number)[];
+  const lista: OCPendiente[] = [];
+  for (const n of numeros) {
+    const p = await db().get<OCPendiente>(kOC(Number(n)));
+    if (p) lista.push(p);
+  }
+  return lista.sort((a, b) => b.ts - a.ts);
+}
