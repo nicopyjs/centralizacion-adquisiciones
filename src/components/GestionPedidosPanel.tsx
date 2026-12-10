@@ -2450,7 +2450,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
                 <span aria-hidden className="hidden h-9 w-px bg-border lg:block" />
 
                 <label className="block w-48">
-                  <span className={labelClass}>Recepcionado por</span>
+                  <span className={labelClass}>Recibido/Recepcionado por</span>
                   <SearchCombobox
                     size="sm"
                     allowCustom
@@ -6878,7 +6878,7 @@ function Detalle({
             Aplicar a los {vigentes.length} artículos
           </p>
           <label className="block w-52">
-            <span className={labelClass}>Recepcionado por</span>
+            <span className={labelClass}>Recibido/Recepcionado por</span>
             <SearchCombobox
               size="sm"
               allowCustom
@@ -7003,9 +7003,9 @@ function Detalle({
               </th>
               <th scope="col" className="py-2 pr-3 font-semibold">Artículo</th>
               <th scope="col" className="px-2 py-2 font-semibold">Pedido</th>
-              <th scope="col" className="px-2 py-2 font-semibold">Gestionado</th>
+              <th scope="col" className="px-2 py-2 font-semibold lg:border-l-2 lg:border-l-black">Recibido</th>
               <th scope="col" className="px-2 py-2 font-semibold">Llegó a bodega</th>
-              <th scope="col" className="px-2 py-2 font-semibold">Recepcionado por</th>
+              <th scope="col" className="px-2 py-2 font-semibold lg:border-l-2 lg:border-l-black">Recibido/Recepcionado por</th>
               <th scope="col" className="px-2 py-2 font-semibold">Entregado el</th>
               <th scope="col" className="px-2 py-2 font-semibold">Consumo interno</th>
               <th className="py-2 pl-2 pr-4 text-right font-semibold">
@@ -7129,8 +7129,8 @@ function Detalle({
                     </span>{" "}
                     <span className="text-muted-foreground">{it.unidad}</span>
                   </td>
-                  <td className="px-2 py-2 max-lg:p-0">
-                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Gestionado</span>
+                  <td className="px-2 py-2 max-lg:p-0 lg:border-l-2 lg:border-l-black">
+                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Recibido</span>
                     <div className="flex items-center gap-1">
                       <input
                         type="number"
@@ -7205,8 +7205,8 @@ function Detalle({
                       </button>
                     </div>
                   </td>
-                  <td className="px-2 py-2 max-lg:col-span-2 max-lg:p-0">
-                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Recepcionado por</span>
+                  <td className="px-2 py-2 max-lg:col-span-2 max-lg:p-0 lg:border-l-2 lg:border-l-black">
+                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Recibido/Recepcionado por</span>
                     <div className="w-[180px] max-lg:w-full" title={edicion.recepcionadoPor || undefined}>
                       <SearchCombobox
                         size="sm"
