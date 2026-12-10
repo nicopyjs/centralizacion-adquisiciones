@@ -55,3 +55,26 @@ export async function areasAprobador(email: string | null): Promise<string[]> {
   const cfg = await leerAprobadores().catch(() => ({}) as Record<string, AreaAprobacion[]>);
   return (cfg[e] ?? []).map(etiqueta);
 }
+
+/** Cuentas que ven las OC de sus áreas pero no aprueban ni abren o cierran consultas. */
+const CLAVE_SOLO_VER = "aprobadores-oc:solo-ver";
+
+export async function leerSoloVer(): Promise<string[]> {
+  const guardado = await db().get<string[]>(CLAVE_SOLO_VER);
+  return Array.isArray(guardado) ? guardado : [];
+}
+
+export async function guardarSoloVer(email: string, soloVer: boolean): Promise<void> {
+  const resto = (await leerSoloVer()).filter((e) => e !== email);
+  await db().set(CLAVE_SOLO_VER, soloVer ? [...resto, email] : resto);
+}
+
+/** ¿Puede aprobar (y gestionar consultas) además de mirar? */
+export async function puedeAprobar(email: string | null): Promise<boolean> {
+  if (!email) return false;
+  const e = email.trim().toLowerCase();
+  if ((await areasAprobador(e)).length === 0) return false;
+  if ((await perfilDeEmail(e).catch(() => null))?.admin) return true;
+  // Si la base no responde, no se aprueba.
+  return leerSoloVer().then((l) => !l.includes(e), () => false);
+}

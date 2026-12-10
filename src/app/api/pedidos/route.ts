@@ -824,8 +824,9 @@ export async function PUT(request: Request) {
       resultados.push({ fila, fechaRecepcionBodega, fechaEntregaSolicitante });
     }
 
-    // ¿Algún pedido quedó completo con este guardado? Se avisa solo en el paso
-    // de «no completo» a «completo», no cada vez que se guarda una línea.
+    // Cuando una línea queda con cantidad recibida y fecha de llegada a bodega, se le
+    // pide a quien hizo el pedido que pase a retirar (para poder hacer el PE_CD).
+    const guardadoDe = new Map(resultados.map((r) => [r.fila, r]));
     const nuevasRecibidas = new Map<number, number>();
     for (const l of lineas) {
       if (l.cantidadRecibida === undefined || l.cantidadRecibida === null || l.cantidadRecibida === "") continue;
@@ -845,13 +846,15 @@ export async function PUT(request: Request) {
             .filter(({ r }) => str(r[0]) === folio && str(r[25]) === "");
           if (lineasPedido.length === 0) continue;
           if (["cerrado", "anulado"].includes(str(lineasPedido[0].r[23]).toLowerCase())) continue;
-          // Se avisa cuando entra mercadería nueva a alguna línea del pedido (llegada
-          // parcial o completa), con el estado de todo el pedido: qué llegó y qué falta.
-          const hayIngreso = lineasPedido.some(
-            ({ r, fila }) =>
-              nuevasRecibidas.has(fila) &&
-              (nuevasRecibidas.get(fila) ?? 0) > (Number(r[16]) || 0)
-          );
+          // Se avisa cuando alguna línea completa ahora ambos datos (o entra más
+          // cantidad) y todavía no figura entregada; el correo lleva todo el pedido.
+          const hayIngreso = lineasPedido.some(({ r, fila }) => {
+            const nueva = nuevasRecibidas.get(fila) ?? 0;
+            const g = guardadoDe.get(fila);
+            if (nueva <= 0 || !g?.fechaRecepcionBodega || g.fechaEntregaSolicitante) return false;
+            // r es la fila antes de guardar: Q = recibida (16), U = llegó a bodega (20).
+            return nueva > (Number(r[16]) || 0) || str(r[20]) === "";
+          });
           if (!hayIngreso) continue;
           const lineasRecepcion = lineasPedido.map(({ r, fila }) => ({
             nombre: str(r[12]),
@@ -879,13 +882,16 @@ export async function PUT(request: Request) {
         return avisarAlSolicitante(
           folio,
           area,
-          r.texto,
+          `${r.texto} Pasa a retirar tus materiales para poder gestionar el parte de entrada costo directo.`,
           { clave: `recepcion:${folio}:${huella}`, ttlSegundos: 6 * 3600 },
           {
-            titulo: r.completo ? "¡Tu pedido llegó completo!" : "Llegó parte de tu pedido",
-            introCorreo: r.completo
-              ? "¡Tu pedido llegó completo! Ya está en bodega de Adquisiciones."
-              : "Llegó parte de tu pedido. Abajo ves qué llegó, de qué OC y qué falta por recibir.",
+            correo: true,
+            titulo: "Pasa a retirar tus materiales",
+            introCorreo: `${
+              r.completo
+                ? "Tu pedido llegó completo a bodega de Adquisiciones."
+                : "Llegó parte de tu pedido a bodega de Adquisiciones."
+            } Pasa a retirar tus materiales para que podamos gestionar el Parte de Entrada Costo Directo.`,
             conReporte: true,
             listas: r.listas,
           }

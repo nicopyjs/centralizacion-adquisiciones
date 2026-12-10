@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { esAreaAprobacion, guardarAprobador } from "@/lib/aprobadores-oc";
+import { esAreaAprobacion, guardarAprobador, guardarSoloVer } from "@/lib/aprobadores-oc";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { eliminarUsuario, guardarUsuario, perfilDeEmail, validarEntrada } from "@/lib/usuarios";
 
@@ -8,7 +8,7 @@ import { eliminarUsuario, guardarUsuario, perfilDeEmail, validarEntrada } from "
  * unos 15 segundos (y cierran las sesiones abiertas de quien pierda el acceso).
  *
  * POST { accion: "guardar", email, perfil, areas, ve, nombres, aprueba }   agrega o actualiza
- *        (aprueba: áreas cuyas OC puede aprobar; vacío = no aprueba)
+ *        (aprueba: áreas cuyas OC ve y aprueba; vacío = sin acceso; soloVer: ve sin aprobar)
  * POST { accion: "eliminar", email }                              quita la cuenta
  */
 export async function POST(request: Request) {
@@ -23,9 +23,15 @@ export async function POST(request: Request) {
     if (body.accion === "guardar") {
       const v = validarEntrada(body);
       if (typeof v === "string") return NextResponse.json({ error: v }, { status: 400 });
+      const aprueba = Array.isArray(body.aprueba) ? body.aprueba.filter(esAreaAprobacion) : null;
+      if (body.soloVer === true && aprueba?.length === 0) {
+        return NextResponse.json({ error: "Para «solo ver» marca las áreas cuyas OC verá." }, { status: 400 });
+      }
       await guardarUsuario(v.email, v.entrada);
-      if (Array.isArray(body.aprueba)) {
-        await guardarAprobador(v.email, body.aprueba.filter(esAreaAprobacion));
+      if (aprueba) {
+        // Primero la marca de solo ver: así nunca queda aprobando ni por un instante.
+        await guardarSoloVer(v.email, body.soloVer === true);
+        await guardarAprobador(v.email, aprueba);
       }
       return NextResponse.json({ ok: true, email: v.email });
     }
@@ -36,6 +42,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Esa cuenta no está en la lista." }, { status: 404 });
       }
       await guardarAprobador(v.email, []);
+      await guardarSoloVer(v.email, false);
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: "Acción no válida." }, { status: 400 });

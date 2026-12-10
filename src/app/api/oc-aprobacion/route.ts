@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { areasAprobador } from "@/lib/aprobadores-oc";
+import { areasAprobador, puedeAprobar } from "@/lib/aprobadores-oc";
 import { aprobarOC, detalleOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { leerConsultas } from "@/lib/oc-consultas";
@@ -7,9 +7,10 @@ import { cerrarOCAprobada, listarOCPendientes, ocsPorAprobar } from "@/lib/oc-ap
 
 export const dynamic = "force-dynamic";
 
-/** OC «Ingresado» de Defontana de las áreas del aprobador. */
+/** OC «Ingresado» de Defontana de las áreas que ve la cuenta. */
 export async function GET() {
-  const areas = await areasAprobador(await getGoogleEmail());
+  const email = await getGoogleEmail();
+  const areas = await areasAprobador(email);
   if (areas.length === 0) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   try {
     const pendientes = await ocsPorAprobar(areas);
@@ -43,7 +44,7 @@ export async function GET() {
         })
       )
     ).filter((o) => o !== null);
-    return NextResponse.json({ ocs });
+    return NextResponse.json({ ocs, puedeAprobar: await puedeAprobar(email) });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error desconocido";
     return NextResponse.json({ error: message }, { status: 502 });
@@ -58,6 +59,9 @@ export async function POST(request: Request) {
   const email = await getGoogleEmail();
   const areas = await areasAprobador(email);
   if (areas.length === 0) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  if (!(await puedeAprobar(email))) {
+    return NextResponse.json({ error: "Tu cuenta puede ver las OC, pero no aprobarlas." }, { status: 403 });
+  }
   let numero = 0;
   try {
     numero = Number((await request.json())?.numero);

@@ -12,8 +12,9 @@ export type UsuarioUI = {
   ve: "todo" | "area" | "propios";
   nombres: string[];
   fijo: boolean;
-  /** Áreas cuyas OC puede aprobar (pestaña «Aprobación OC»). */
+  /** Áreas cuyas OC ve en la pestaña «Aprobación OC» (y aprueba, salvo `soloVer`). */
   aprueba: (Area | "otras")[];
+  soloVer: boolean;
   /** Pedidos que encontró la app para esta cuenta (según lo que ve). */
   pedidos: number;
 };
@@ -27,6 +28,7 @@ type Borrador = {
   ve: "area" | "propios";
   nombres: string[];
   aprueba: (Area | "otras")[];
+  soloVer: boolean;
 };
 
 const PERFIL_LABEL = { admin: "Admin", adquisiciones: "Adquisiciones", supervisor: "Supervisor" } as const;
@@ -71,7 +73,7 @@ export default function UsuariosAdmin({
     setAviso(null);
     setConfirmando(null);
     setNombreNuevo("");
-    setBorrador({ original: "", email: "", perfil: "supervisor", areas: [], ve: "propios", nombres: [], aprueba: [] });
+    setBorrador({ original: "", email: "", perfil: "supervisor", areas: [], ve: "propios", nombres: [], aprueba: [], soloVer: false });
   }
 
   function editar(u: UsuarioUI) {
@@ -87,6 +89,7 @@ export default function UsuariosAdmin({
       ve: u.ve === "propios" ? "propios" : "area",
       nombres: u.nombres,
       aprueba: u.aprueba,
+      soloVer: u.soloVer,
     });
   }
 
@@ -126,7 +129,7 @@ export default function UsuariosAdmin({
     const nombres =
       pendiente && !borrador.nombres.includes(pendiente) ? [...borrador.nombres, pendiente] : borrador.nombres;
     void enviar(
-      { accion: "guardar", email: borrador.email, perfil: borrador.perfil, areas: borrador.areas, ve: borrador.ve, nombres, aprueba: borrador.aprueba },
+      { accion: "guardar", email: borrador.email, perfil: borrador.perfil, areas: borrador.areas, ve: borrador.ve, nombres, aprueba: borrador.aprueba, soloVer: borrador.soloVer },
       borrador.original ? "Cambios guardados." : "Usuario agregado."
     );
   }
@@ -257,6 +260,15 @@ export default function UsuariosAdmin({
                 {a.label}
               </label>
             ))}
+            <label className="mt-1 flex items-center gap-1.5 border-t border-border pt-1.5 text-xs font-bold">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-accent"
+                checked={b.soloVer}
+                onChange={() => setBorrador({ ...b, soloVer: !b.soloVer })}
+              />
+              Solo ver (no aprueba)
+            </label>
           </div>
         </td>
         <td className={`${td} text-right text-muted-foreground`}>—</td>
@@ -301,7 +313,7 @@ export default function UsuariosAdmin({
               <th className={th}>Áreas</th>
               <th className={th}>Qué ve</th>
               <th className={th}>Nombre en los pedidos</th>
-              <th className={th}>Aprueba OC de</th>
+              <th className={th}>Aprobación OC</th>
               <th className={`${th} text-right`}>Pedidos</th>
               <th className={`${th} text-right`}>Acciones</th>
             </tr>
@@ -348,13 +360,18 @@ export default function UsuariosAdmin({
                     {u.perfil === "admin" ? (
                       "Todas"
                     ) : u.aprueba.length ? (
-                      opcionesAprueba
+                      [
+                        <span key="modo" className="block text-[11px] font-bold uppercase text-muted-foreground">
+                          {u.soloVer ? "Solo ve" : "Aprueba"}
+                        </span>,
+                        ...opcionesAprueba
                         .filter((a) => u.aprueba.includes(a.id))
                         .map((a) => (
                           <span key={a.id} className="block">
                             {a.label}
                           </span>
-                        ))
+                        )),
+                      ]
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}

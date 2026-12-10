@@ -34,8 +34,8 @@ export type DetalleAviso = {
   listas?: PlantillaCorreo["listas"];
   /**
    * El correo en la cadena del pedido solo sale si esto es true: para no llenar la
-   * cadena, solo cuatro hitos lo piden (OC creada, OC aprobada, PE_CD y el pedido
-   * mismo). El resto de los avisos queda únicamente en el chat.
+   * cadena, solo cinco hitos lo piden (el pedido mismo, OC creada, OC aprobada,
+   * llegada a bodega para retiro y PE_CD). El resto de los avisos queda únicamente en el chat.
    */
   correo?: boolean;
   /** Además de quien hizo el pedido, va a Adquisiciones (p. ej. al aprobarse la OC). */
