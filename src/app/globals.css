@@ -147,7 +147,7 @@ body {
     bottom: 3px;
     left: 0;
     right: 0;
-    border: 0 solid #c4c9d1;
+    border: 0 solid rgb(75 85 99 / 0.42);
     border-width: 1.5px 0;
     pointer-events: none;
   }
@@ -197,8 +197,10 @@ body {
 
   /* La barra de estado junto al nombre queda dentro del recuadro, sin cruzar la tarjeta */
   .tabla-articulos tr.fila-articulo > td:nth-child(2) {
-    border-left-color: transparent;
-    background: linear-gradient(var(--barra, transparent), var(--barra, transparent)) -4px 19px / 4px
+    /* Sin borde real: dejaba un corte blanco en la tarjeta */
+    border-left-width: 0;
+    padding-left: 12px;
+    background: linear-gradient(var(--barra, transparent), var(--barra, transparent)) 0 19px / 4px
       calc(100% - 28px) no-repeat;
   }
   .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:nth-child(2) {
