@@ -175,7 +175,7 @@ export default function AprobacionOCPanel() {
               </h2>
               <p className="text-xs text-muted-foreground">
                 {oc.folio ? (<>Pedido <b>{oc.folio}</b> · </>) : null}
-                {oc.solicitante ? (<>Pidió <b>{oc.solicitante}</b> · </>) : null}
+                {oc.solicitante ? (<>Solicitado por <b>{oc.solicitante}</b> · </>) : null}
                 {oc.creadaPor ? (<>Gestor OC <b>{oc.creadaPor.replace("@nebchile.cl", "")}</b> · </>) : null}
                 {oc.area} · {oc.centro || "sin centro"} · emitida {oc.fecha}
               </p>
