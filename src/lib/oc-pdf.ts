@@ -1,5 +1,5 @@
 import { carpetaDePedido, descargarArchivo, listarArchivosPedido, subirArchivo } from "@/lib/drive";
-import { pdfDeOC } from "@/lib/defontana";
+import { pdfDeOCConPedido } from "@/lib/oc-pdf-sello";
 
 /** Nombre del PDF de una OC dentro de la carpeta Drive del pedido. */
 export const nombrePdfOC = (numero: number) => `OC ${numero}.pdf`;
@@ -23,7 +23,7 @@ export async function pdfDeOCDelPedido(
   } catch (err) {
     console.error("PDF de OC: no se pudo leer de Drive:", err instanceof Error ? err.message : err);
   }
-  const datos = await pdfDeOC(numero);
+  const datos = await pdfDeOCConPedido(numero, folio);
   if (!datos) return null;
   try {
     await subirArchivo(await carpetaDePedido(folio), nombre, "application/pdf", datos);

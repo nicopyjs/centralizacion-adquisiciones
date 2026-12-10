@@ -2,7 +2,7 @@ import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type PlantillaCorreo, correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES, supervisorOC } from "@/lib/correos";
 import { armarReporte, htmlReporte, textoReporte } from "@/lib/reporte-pedido";
-import { pdfDeOC } from "@/lib/defontana";
+import { pdfDeOCConPedido } from "@/lib/oc-pdf-sello";
 import {
   type AdjuntoSaliente,
   enviarCorreo,
@@ -158,7 +158,7 @@ async function avisarPorCorreo(
   }
   const adjuntos: AdjuntoSaliente[] = [];
   if (detalle?.pdfOC) {
-    const datos = await pdfDeOC(detalle.pdfOC).catch(() => null);
+    const datos = await pdfDeOCConPedido(detalle.pdfOC, folio).catch(() => null);
     if (datos) adjuntos.push({ nombre: `OC ${detalle.pdfOC}.pdf`, mime: "application/pdf", datos });
   }
   await enviarCorreo(yo, {
@@ -244,7 +244,7 @@ export async function avisarSupervisorOC(p: {
     const para = supervisorOC(p.area);
     if (!para) return;
     const adjuntos: AdjuntoSaliente[] = [];
-    const datos = await pdfDeOC(p.numero).catch(() => null);
+    const datos = await pdfDeOCConPedido(p.numero, p.folio).catch(() => null);
     if (datos) adjuntos.push({ nombre: `OC ${p.numero}.pdf`, mime: "application/pdf", datos });
     const intro = `Se creó la OC ${p.numero}${p.proveedor ? ` a ${p.proveedor}` : ""} del pedido ${p.folio} y está en estado «Ingresado»: falta tu aprobación en Defontana.`;
     await enviarCorreo(p.enviarDesde, {

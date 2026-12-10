@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { areasAprobador } from "@/lib/aprobadores-oc";
-import { pdfDeOC } from "@/lib/defontana";
+import { pdfDeOCConPedido } from "@/lib/oc-pdf-sello";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { ocsPorAprobar } from "@/lib/oc-aprobacion";
 
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   if (!pendiente) {
     return NextResponse.json({ error: "OC no encontrada." }, { status: 404 });
   }
-  const datos = await pdfDeOC(numero).catch(() => null);
+  const datos = await pdfDeOCConPedido(numero, pendiente.folio).catch(() => null);
   if (!datos) return NextResponse.json({ error: "No se pudo obtener el PDF." }, { status: 502 });
   return new NextResponse(new Uint8Array(datos), {
     headers: {
