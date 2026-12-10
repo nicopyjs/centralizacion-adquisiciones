@@ -6988,7 +6988,7 @@ function Detalle({
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm max-lg:block lg:min-w-[1240px]">
+        <table className="tabla-articulos w-full border-collapse text-sm max-lg:block lg:min-w-[1240px]">
           <thead className="max-lg:hidden">
             <tr className="border-b border-border text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               <th className="py-2 pl-4 pr-1.5 font-semibold">
@@ -7003,9 +7003,9 @@ function Detalle({
               </th>
               <th scope="col" className="py-2 pr-3 font-semibold">Artículo</th>
               <th scope="col" className="px-2 py-2 font-semibold">Pedido</th>
-              <th scope="col" className="px-2 py-2 font-semibold lg:border-l-2 lg:border-l-black">Recibido</th>
+              <th scope="col" className="px-2 py-2 font-semibold">Recibido</th>
               <th scope="col" className="px-2 py-2 font-semibold">Llegó a bodega</th>
-              <th scope="col" className="px-2 py-2 font-semibold lg:border-l-2 lg:border-l-black">Recibido/Recepcionado por</th>
+              <th scope="col" className="px-2 py-2 font-semibold">Recibido/Recepcionado por</th>
               <th scope="col" className="px-2 py-2 font-semibold">Entregado el</th>
               <th scope="col" className="px-2 py-2 font-semibold">Consumo interno</th>
               <th className="py-2 pl-2 pr-4 text-right font-semibold">
@@ -7050,7 +7050,7 @@ function Detalle({
               return (
                 <Fragment key={it.fila}>
                 <tr
-                  className={`align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 ${it.ocAsociada ? "lg:border-b-0" : "border-b-2 border-slate-400"} ${fondoFila}`}
+                  className={`fila-articulo align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 max-lg:border-b-2 max-lg:border-slate-400 ${fondoFila}`}
                 >
                   <td className="py-2 pl-4 pr-1.5 pt-3 max-lg:absolute max-lg:right-3 max-lg:top-3 max-lg:p-0">
                     <input
@@ -7129,7 +7129,7 @@ function Detalle({
                     </span>{" "}
                     <span className="text-muted-foreground">{it.unidad}</span>
                   </td>
-                  <td className="px-2 py-2 max-lg:p-0 lg:border-l-2 lg:border-l-black">
+                  <td className="px-2 py-2 max-lg:p-0">
                     <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Recibido</span>
                     <div className="flex items-center gap-1">
                       <input
@@ -7205,7 +7205,7 @@ function Detalle({
                       </button>
                     </div>
                   </td>
-                  <td className="px-2 py-2 max-lg:col-span-2 max-lg:p-0 lg:border-l-2 lg:border-l-black">
+                  <td className="px-2 py-2 max-lg:col-span-2 max-lg:p-0">
                     <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:hidden">Recibido/Recepcionado por</span>
                     <div className="w-[180px] max-lg:w-full" title={edicion.recepcionadoPor || undefined}>
                       <SearchCombobox
@@ -7376,7 +7376,7 @@ function Detalle({
                 </tr>
                 {it.ocAsociada && (
                 <tr
-                  className={`border-b-2 border-slate-400 last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
+                  className={`max-lg:border-b-2 max-lg:border-slate-400 max-lg:last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
                     <p
