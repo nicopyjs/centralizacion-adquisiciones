@@ -266,10 +266,7 @@ export async function avisarSupervisorOC(p: {
         etiqueta: `Pedido ${p.folio}`,
         titulo: `Falta aprobar la OC ${p.numero}`,
         parrafos: [intro, adjuntos.length > 0 ? "Adjuntamos el PDF de la OC." : ""].filter(Boolean),
-        boton: {
-          texto: "Ver pedido",
-          url: `${ORIGEN_APP}/gestion-pedidos?pedido=${encodeURIComponent(p.folio)}`,
-        },
+        boton: { texto: "Revisar y aprobar", url: `${ORIGEN_APP}/aprobacion-oc` },
       }),
       imagenes: [logoIncrustado()],
       adjuntos,
