@@ -76,3 +76,134 @@ body {
     font-size: 16px;
   }
 }
+
+/*
+ * Tabla de artículos de Gestión de Pedidos: cada artículo es una tarjeta redondeada que
+ * incluye su franja de OC (::before), y dentro van recuadros por grupo de columnas
+ * (::after): artículo+pedido, recepción, entrega y consumo (1-3, 4-5, 6-7 y 8).
+ * El color de estado llega en --fondo para que no se salga de la tarjeta.
+ */
+@media (min-width: 1024px) {
+  .tabla-articulos {
+    isolation: isolate;
+  }
+  .tabla-articulos thead th,
+  .tabla-articulos tr.fila-articulo > td,
+  .tabla-articulos tr.fila-oc > td {
+    position: relative;
+  }
+  /* Tarjeta del artículo */
+  .tabla-articulos tr.fila-articulo > td::before,
+  .tabla-articulos tr.fila-oc > td::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 0 solid #6b7280;
+    background: var(--fondo, transparent);
+  }
+  .tabla-articulos tr.fila-articulo > td::before {
+    top: 5px;
+    border-top-width: 2px;
+  }
+  .tabla-articulos tr.fila-articulo > td:first-child::before {
+    left: 6px;
+    border-left-width: 2px;
+    border-top-left-radius: 12px;
+  }
+  .tabla-articulos tr.fila-articulo > td:last-child::before {
+    right: 6px;
+    border-right-width: 2px;
+    border-top-right-radius: 12px;
+  }
+  .tabla-articulos tr.fila-oc > td::before {
+    left: 6px;
+    right: 6px;
+    bottom: 5px;
+    border-width: 0 2px 2px;
+    border-radius: 0 0 12px 12px;
+  }
+  .tabla-articulos tr.fila-oc > td {
+    padding: 0 18px 15px;
+  }
+  /* Sin OC, la tarjeta se cierra en la misma fila */
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td::before {
+    bottom: 5px;
+    border-bottom-width: 2px;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:first-child::before {
+    border-bottom-left-radius: 12px;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:last-child::before {
+    border-bottom-right-radius: 12px;
+  }
+
+  /* Recuadros por grupo de columnas */
+  .tabla-articulos thead th:not(:nth-child(9))::after,
+  .tabla-articulos tr.fila-articulo > td:not(:nth-child(9))::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    right: 0;
+    border: 0 solid rgb(75 85 99 / 0.42);
+    border-width: 1.5px 0;
+    pointer-events: none;
+  }
+  .tabla-articulos tr.fila-articulo > td::after {
+    top: 12px !important;
+    bottom: 5px !important;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td::after {
+    bottom: 12px !important;
+  }
+  .tabla-articulos tr > :is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8))::after {
+    left: 3px !important;
+    border-left-width: 1.5px !important;
+    border-top-left-radius: 9px;
+    border-bottom-left-radius: 9px;
+  }
+  .tabla-articulos tr > :nth-child(1)::after {
+    left: 13px !important;
+  }
+  .tabla-articulos tr > :is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8))::after {
+    right: 3px !important;
+    border-right-width: 1.5px !important;
+    border-top-right-radius: 9px;
+    border-bottom-right-radius: 9px;
+  }
+
+  /* Aire para que nada toque los bordes */
+  .tabla-articulos tr > :nth-child(1) {
+    padding-left: 23px;
+  }
+  .tabla-articulos tr > :is(:nth-child(4), :nth-child(6), :nth-child(8)) {
+    padding-left: 14px;
+  }
+  .tabla-articulos tr > :is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8)) {
+    padding-right: 14px;
+  }
+  .tabla-articulos tr > :nth-child(9) {
+    padding-right: 18px;
+  }
+  .tabla-articulos tr.fila-articulo > td {
+    padding-top: 20px;
+    padding-bottom: 13px;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td {
+    padding-bottom: 20px;
+  }
+
+  /* La barra de estado junto al nombre queda dentro del recuadro, sin cruzar la tarjeta */
+  .tabla-articulos tr.fila-articulo > td:nth-child(2) {
+    /* Sin borde real: dejaba un corte blanco en la tarjeta */
+    border-left-width: 0;
+    padding-left: 12px;
+    background: linear-gradient(var(--barra, transparent), var(--barra, transparent)) 0 19px / 4px
+      calc(100% - 28px) no-repeat;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:nth-child(2) {
+    background-size: 4px calc(100% - 38px);
+  }
+}
