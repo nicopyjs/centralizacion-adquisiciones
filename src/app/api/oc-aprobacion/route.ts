@@ -23,6 +23,7 @@ export async function GET() {
             folio: p.folio,
             area: p.area,
             creadaPor: p.creadaPor,
+            solicitante: p.solicitante,
             ts: p.ts,
             proveedor: d.proveedor || p.proveedor,
             centro: d.centro || p.centro,
