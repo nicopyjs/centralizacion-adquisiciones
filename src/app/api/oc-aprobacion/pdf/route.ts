@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { areasAprobador } from "@/lib/aprobadores-oc";
 import { pdfDeOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
-import { listarOCPendientes } from "@/lib/oc-aprobacion";
+import { ocsPorAprobar } from "@/lib/oc-aprobacion";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +11,8 @@ export async function GET(request: Request) {
   const areas = await areasAprobador(await getGoogleEmail());
   const numero = Number(new URL(request.url).searchParams.get("numero"));
   if (areas.length === 0) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
-  const pendiente = (await listarOCPendientes()).find((p) => p.numero === numero);
-  if (!pendiente || !areas.includes(pendiente.area.trim().toLowerCase())) {
+  const pendiente = (await ocsPorAprobar(areas)).find((p) => p.numero === numero);
+  if (!pendiente) {
     return NextResponse.json({ error: "OC no encontrada." }, { status: 404 });
   }
   const datos = await pdfDeOC(numero).catch(() => null);

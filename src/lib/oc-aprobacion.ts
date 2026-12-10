@@ -1,6 +1,6 @@
 import { avisarAlSolicitante } from "@/lib/avisos";
 import { db } from "@/lib/chat";
-import { detalleOC } from "@/lib/defontana";
+import { detalleOC, ocsIngresadas } from "@/lib/defontana";
 
 /**
  * OC creadas desde la app que esperan aprobación en Defontana. Defontana no avisa
@@ -30,6 +30,30 @@ export async function registrarOCPendiente(p: Omit<OCPendiente, "ts">): Promise<
   }
 }
 
+/**
+ * Avisa que la OC se aprobó (chat + correo a quien hizo el pedido y a Adquisiciones)
+ * y la saca de la vigilancia. El aviso lleva una clave anti-duplicado: si la
+ * aprobación se hizo desde la app y el cron pasa después, el correo sale una sola vez.
+ */
+export async function cerrarOCAprobada(p: OCPendiente): Promise<void> {
+  await avisarAlSolicitante(
+    p.folio,
+    p.area,
+    `se aprobó la OC ${p.numero}${p.proveedor ? ` (${p.proveedor})` : ""} de tu pedido.`,
+    { clave: `oc-aprobada:${p.numero}`, ttlSegundos: 7 * 24 * 3600 },
+    {
+      titulo: `Se aprobó la OC ${p.numero}`,
+      introCorreo: `Se aprobó la OC ${p.numero}${p.proveedor ? ` a ${p.proveedor}` : ""} de tu pedido ${p.folio}. Adjuntamos el PDF.`,
+      pdfOC: p.numero,
+      correo: true,
+      conAdquisiciones: true,
+      enviarDesde: p.enviadoPor,
+    }
+  );
+  await db().del(kOC(p.numero));
+  await db().srem(INDICE, String(p.numero));
+}
+
 /** Revisa las OC pendientes; devuelve cuántas revisó y a cuántas les avisó. */
 export async function revisarOCPendientes(): Promise<{ revisadas: number; aprobadas: number }> {
   const numeros = (await db().smembers(INDICE)) as (string | number)[];
@@ -45,23 +69,11 @@ export async function revisarOCPendientes(): Promise<{ revisadas: number; aproba
     if (!d || d.estado === "Ingresado") continue;
     if (d.estado !== "Anulado") {
       aprobadas++;
-      await avisarAlSolicitante(
-        p.folio,
-        p.area,
-        `se aprobó la OC ${numero}${p.proveedor ? ` (${p.proveedor})` : ""} de tu pedido.`,
-        { clave: `oc-aprobada:${numero}`, ttlSegundos: 7 * 24 * 3600 },
-        {
-          titulo: `Se aprobó la OC ${numero}`,
-          introCorreo: `Se aprobó la OC ${numero}${p.proveedor ? ` a ${p.proveedor}` : ""} de tu pedido ${p.folio}. Adjuntamos el PDF.`,
-          pdfOC: numero,
-          correo: true,
-          conAdquisiciones: true,
-          enviarDesde: p.enviadoPor,
-        }
-      );
+      await cerrarOCAprobada(p);
+    } else {
+      await db().del(kOC(numero));
+      await db().srem(INDICE, String(n));
     }
-    await db().del(kOC(numero));
-    await db().srem(INDICE, String(n));
   }
   return { revisadas: numeros.length, aprobadas };
 }
@@ -75,4 +87,57 @@ export async function listarOCPendientes(): Promise<OCPendiente[]> {
     if (p) lista.push(p);
   }
   return lista.sort((a, b) => b.ts - a.ts);
+}
+
+/** Área según el prefijo del centro de negocio (RCT, SST, INT, TYP); lo demás es «Otras áreas». */
+export function areaDeCentro(centro: string): string {
+  switch (centro.trim().slice(0, 3).toUpperCase()) {
+    case "INT":
+      return "Instalaciones";
+    case "RCT":
+      return "Refacciones";
+    case "SST":
+      return "Servicio Técnico";
+    case "TYP":
+      return "Transición y Postventa";
+    default:
+      return "Otras áreas";
+  }
+}
+
+export type OCPorAprobar = {
+  numero: number;
+  area: string;
+  folio: string;
+  proveedor: string;
+  centro: string;
+  fecha: string;
+  /** Cuenta que la creó desde la app; vacío si se creó directo en Defontana. */
+  creadaPor: string;
+  ts: number;
+};
+
+/**
+ * Todas las OC «Ingresado» de Defontana (últimos 90 días) de las áreas dadas, hayan
+ * nacido en la app o no. El pedido sale del registro de la app o del comentario
+ * («Pedido INT-12») que la app pone al crearlas.
+ */
+export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
+  const [ingresadas, registro] = await Promise.all([ocsIngresadas(90), listarOCPendientes()]);
+  const reg = new Map(registro.map((p) => [p.numero, p]));
+  return ingresadas
+    .map((o): OCPorAprobar => {
+      const p = reg.get(o.numero);
+      return {
+        numero: o.numero,
+        area: p?.area || areaDeCentro(o.centro),
+        folio: p?.folio || /\b([A-Z]{3}-\d+)\b/.exec(o.comentario.toUpperCase())?.[1] || "",
+        proveedor: o.proveedor,
+        centro: o.centro,
+        fecha: o.fecha,
+        creadaPor: p?.enviadoPor ?? "",
+        ts: p?.ts ?? 0,
+      };
+    })
+    .filter((o) => areas.includes(o.area.trim().toLowerCase()));
 }
