@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { areasAprobador } from "@/lib/aprobadores-oc";
 import { aprobarOC, detalleOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
+import { leerConsultas } from "@/lib/oc-consultas";
 import { cerrarOCAprobada, listarOCPendientes, ocsPorAprobar } from "@/lib/oc-aprobacion";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,9 @@ export async function GET() {
             neto: d.neto,
             iva: d.iva,
             total: d.total,
+            consultas: await leerConsultas(p.numero).catch(() => ({})),
             lineas: d.lineas.map((l) => ({
+              linea: l.linea,
               codigo: l.codigo,
               descripcion: l.descripcion,
               cantidad: l.pedida,
