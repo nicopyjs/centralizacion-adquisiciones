@@ -7034,15 +7034,15 @@ function Detalle({
               const hoy = hoyYMD();
               const lock = bloqueado || it.anulado;
               const fondoFila = it.anulado
-                ? "bg-muted/60 opacity-60"
+                ? "bg-muted/60 opacity-60 [--fondo:var(--color-muted)]"
                 : seleccionada
-                  ? "bg-accent/10"
+                  ? "bg-accent/10 [--fondo:color-mix(in_srgb,var(--color-accent)_10%,transparent)]"
                   : sucia
-                    ? "bg-accent/5"
+                    ? "bg-accent/5 [--fondo:color-mix(in_srgb,var(--color-accent)_5%,transparent)]"
                     : estadoLinea(it) === "completo"
-                      ? "bg-[#a6e4c3]"
+                      ? "bg-[#a6e4c3] [--fondo:#a6e4c3]"
                       : estadoLinea(it) === "parcial"
-                        ? "bg-[#fcd7a8]"
+                        ? "bg-[#fcd7a8] [--fondo:#fcd7a8]"
                         : "";
               const infoOC = it.ocAsociada ? ocInfos[it.ocAsociada] : undefined;
               const llegada = it.ocAsociada ? llegadaEnOC(docsPorOC[it.ocAsociada], it.codigo) : null;
@@ -7050,7 +7050,7 @@ function Detalle({
               return (
                 <Fragment key={it.fila}>
                 <tr
-                  className={`fila-articulo align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 max-lg:border-b-2 max-lg:border-slate-400 ${fondoFila}`}
+                  className={`fila-articulo align-top max-lg:relative max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-3 max-lg:gap-y-3 max-lg:p-3 max-lg:border-b-2 max-lg:border-slate-400 ${fondoFila} lg:bg-transparent`}
                 >
                   <td className="py-2 pl-4 pr-1.5 pt-3 max-lg:absolute max-lg:right-3 max-lg:top-3 max-lg:p-0">
                     <input
@@ -7065,13 +7065,13 @@ function Detalle({
                   <td
                     className={`border-l-4 py-2 pl-2 pr-3 max-lg:col-span-2 max-lg:py-0 max-lg:pr-8 ${
                       sucia
-                        ? "border-l-accent"
+                        ? "border-l-accent [--barra:var(--color-accent)]"
                         : estadoLinea(it) === "completo"
-                          ? "border-l-success"
+                          ? "border-l-success [--barra:var(--color-success)]"
                           : estadoLinea(it) === "parcial"
-                            ? "border-l-warning"
+                            ? "border-l-warning [--barra:var(--color-warning)]"
                             : estadoLinea(it) === "pendiente"
-                              ? "border-l-slate-400"
+                              ? "border-l-slate-400 [--barra:#94a3b8]"
                               : "border-l-transparent"
                     }`}
                   >
@@ -7376,7 +7376,7 @@ function Detalle({
                 </tr>
                 {it.ocAsociada && (
                 <tr
-                  className={`max-lg:border-b-2 max-lg:border-slate-400 max-lg:last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila}`}
+                  className={`fila-oc max-lg:border-b-2 max-lg:border-slate-400 max-lg:last:border-0 max-lg:block max-lg:px-3 max-lg:pb-3 ${fondoFila} lg:bg-transparent`}
                 >
                   <td colSpan={9} className="px-4 pb-2.5 pt-0 max-lg:block max-lg:p-0">
                     <p

@@ -78,32 +78,105 @@ body {
 }
 
 /*
- * Tabla de artículos de Gestión de Pedidos: recuadros grises redondeados por grupo de
- * columnas (artículo+pedido, recepción, entrega, consumo). El encabezado se une al
- * recuadro del primer artículo; cada artículo siguiente lleva los suyos.
- * Columnas: 1-3, 4-5, 6-7 y 8 (la 9, acciones, queda fuera).
+ * Tabla de artículos de Gestión de Pedidos: cada artículo es una tarjeta redondeada que
+ * incluye su franja de OC (::before), y dentro van recuadros por grupo de columnas
+ * (::after): artículo+pedido, recepción, entrega y consumo (1-3, 4-5, 6-7 y 8).
+ * El color de estado llega en --fondo para que no se salga de la tarjeta.
  */
 @media (min-width: 1024px) {
-  .tabla-articulos thead th:not(:nth-child(9)),
-  .tabla-articulos tr.fila-articulo > td:not(:nth-child(9)) {
+  .tabla-articulos {
+    isolation: isolate;
+  }
+  .tabla-articulos thead th,
+  .tabla-articulos tr.fila-articulo > td,
+  .tabla-articulos tr.fila-oc > td {
     position: relative;
   }
+  /* Tarjeta del artículo */
+  .tabla-articulos tr.fila-articulo > td::before,
+  .tabla-articulos tr.fila-oc > td::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 0 solid #6b7280;
+    background: var(--fondo, transparent);
+  }
+  .tabla-articulos tr.fila-articulo > td::before {
+    top: 5px;
+    border-top-width: 2px;
+  }
+  .tabla-articulos tr.fila-articulo > td:first-child::before {
+    left: 6px;
+    border-left-width: 2px;
+    border-top-left-radius: 12px;
+  }
+  .tabla-articulos tr.fila-articulo > td:last-child::before {
+    right: 6px;
+    border-right-width: 2px;
+    border-top-right-radius: 12px;
+  }
+  .tabla-articulos tr.fila-oc > td::before {
+    left: 6px;
+    right: 6px;
+    bottom: 5px;
+    border-width: 0 2px 2px;
+    border-radius: 0 0 12px 12px;
+  }
+  .tabla-articulos tr.fila-oc > td {
+    padding: 0 18px 15px;
+  }
+  /* Sin OC, la tarjeta se cierra en la misma fila */
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td::before {
+    bottom: 5px;
+    border-bottom-width: 2px;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:first-child::before {
+    border-bottom-left-radius: 12px;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:last-child::before {
+    border-bottom-right-radius: 12px;
+  }
+
+  /* Recuadros por grupo de columnas */
   .tabla-articulos thead th:not(:nth-child(9))::after,
   .tabla-articulos tr.fila-articulo > td:not(:nth-child(9))::after {
     content: "";
     position: absolute;
-    inset: 0;
-    border: 0 solid #9ca3af;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    right: 0;
+    border: 0 solid #c4c9d1;
+    border-width: 1.5px 0;
     pointer-events: none;
   }
-  /* Lados */
+  .tabla-articulos tr.fila-articulo > td::after {
+    top: 12px !important;
+    bottom: 5px !important;
+  }
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td::after {
+    bottom: 12px !important;
+  }
   .tabla-articulos tr > :is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8))::after {
     left: 3px !important;
-    border-left-width: 2px !important;
+    border-left-width: 1.5px !important;
+    border-top-left-radius: 9px;
+    border-bottom-left-radius: 9px;
+  }
+  .tabla-articulos tr > :nth-child(1)::after {
+    left: 13px !important;
   }
   .tabla-articulos tr > :is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8))::after {
     right: 3px !important;
-    border-right-width: 2px !important;
+    border-right-width: 1.5px !important;
+    border-top-right-radius: 9px;
+    border-bottom-right-radius: 9px;
+  }
+
+  /* Aire para que nada toque los bordes */
+  .tabla-articulos tr > :nth-child(1) {
+    padding-left: 23px;
   }
   .tabla-articulos tr > :is(:nth-child(4), :nth-child(6), :nth-child(8)) {
     padding-left: 14px;
@@ -111,35 +184,24 @@ body {
   .tabla-articulos tr > :is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8)) {
     padding-right: 14px;
   }
-  /* Tapas: arriba en el encabezado y en los artículos después del primero */
-  .tabla-articulos thead th::after,
-  .tabla-articulos tr.fila-articulo ~ tr.fila-articulo > td::after {
-    top: 3px !important;
-    border-top-width: 2px !important;
-  }
-  .tabla-articulos tr.fila-articulo > td::after {
-    bottom: 3px !important;
-    border-bottom-width: 2px !important;
+  .tabla-articulos tr > :nth-child(9) {
+    padding-right: 18px;
   }
   .tabla-articulos tr.fila-articulo > td {
-    padding-bottom: 12px;
+    padding-top: 20px;
+    padding-bottom: 13px;
   }
-  .tabla-articulos tr.fila-articulo ~ tr.fila-articulo > td {
-    padding-top: 12px;
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td {
+    padding-bottom: 20px;
   }
-  /* Esquinas */
-  .tabla-articulos thead th:is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8))::after,
-  .tabla-articulos tr.fila-articulo ~ tr.fila-articulo > td:is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8))::after {
-    border-top-left-radius: 10px;
+
+  /* La barra de estado junto al nombre queda dentro del recuadro, sin cruzar la tarjeta */
+  .tabla-articulos tr.fila-articulo > td:nth-child(2) {
+    border-left-color: transparent;
+    background: linear-gradient(var(--barra, transparent), var(--barra, transparent)) -4px 19px / 4px
+      calc(100% - 28px) no-repeat;
   }
-  .tabla-articulos thead th:is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8))::after,
-  .tabla-articulos tr.fila-articulo ~ tr.fila-articulo > td:is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8))::after {
-    border-top-right-radius: 10px;
-  }
-  .tabla-articulos tr.fila-articulo > td:is(:nth-child(1), :nth-child(4), :nth-child(6), :nth-child(8))::after {
-    border-bottom-left-radius: 10px;
-  }
-  .tabla-articulos tr.fila-articulo > td:is(:nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8))::after {
-    border-bottom-right-radius: 10px;
+  .tabla-articulos tr.fila-articulo:not(:has(+ tr.fila-oc)) > td:nth-child(2) {
+    background-size: 4px calc(100% - 38px);
   }
 }
