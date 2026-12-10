@@ -14,7 +14,9 @@ type OCPendiente = {
   neto: number;
   iva: number;
   total: number;
-  lineas: { codigo: string; descripcion: string; cantidad: number; precio: number }[];
+  /** Líneas con una consulta abierta a Adquisiciones, por N° de línea. */
+  consultas: Record<string, { por: string; ts: number; mensaje: string }>;
+  lineas: { linea: number; codigo: string; descripcion: string; cantidad: number; precio: number }[];
 };
 
 const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
@@ -35,6 +37,64 @@ export default function AprobacionOCPanel() {
       else sig.add(numero);
       return sig;
     });
+
+  // Artículos marcados para preguntar y el texto de la consulta, por OC.
+  const [marcadas, setMarcadas] = useState<Record<number, number[]>>({});
+  const [mensajes, setMensajes] = useState<Record<number, string>>({});
+  const [enviando, setEnviando] = useState<number | null>(null);
+
+  const marcar = (numero: number, linea: number) =>
+    setMarcadas((prev) => {
+      const actual = prev[numero] ?? [];
+      return {
+        ...prev,
+        [numero]: actual.includes(linea) ? actual.filter((l) => l !== linea) : [...actual, linea],
+      };
+    });
+
+  async function consultar(numero: number) {
+    setEnviando(numero);
+    setError(null);
+    try {
+      const r = await fetch("/api/oc-aprobacion/consulta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ numero, lineas: marcadas[numero], mensaje: mensajes[numero] }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "No se pudo enviar la consulta.");
+      setMarcadas((prev) => ({ ...prev, [numero]: [] }));
+      setMensajes((prev) => ({ ...prev, [numero]: "" }));
+      await cargar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo enviar la consulta.");
+    } finally {
+      setEnviando(null);
+    }
+  }
+
+  async function aclarar(numero: number, linea: number) {
+    setError(null);
+    try {
+      const r = await fetch("/api/oc-aprobacion/consulta", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ numero, linea }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "No se pudo quitar la marca.");
+      setOcs((prev) =>
+        (prev ?? []).map((o) => {
+          if (o.numero !== numero) return o;
+          const consultas = { ...o.consultas };
+          delete consultas[String(linea)];
+          return { ...o, consultas };
+        })
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo quitar la marca.");
+    }
+  }
 
   async function aprobar(numero: number) {
     setAprobando(numero);
@@ -72,7 +132,6 @@ export default function AprobacionOCPanel() {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     cargar();
   }, [cargar]);
 
@@ -121,6 +180,11 @@ export default function AprobacionOCPanel() {
             </div>
             <div className="flex items-start gap-3">
               <div className="text-right">
+                {Object.keys(oc.consultas).length > 0 && (
+                  <span className="mb-1 inline-block rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                    {Object.keys(oc.consultas).length} en consulta
+                  </span>
+                )}
                 <p className="text-lg font-extrabold tabular-nums text-primary">{clp(oc.total)}</p>
                 <p className="text-[11px] text-muted-foreground">
                   Neto {clp(oc.neto)} · IVA {clp(oc.iva)}
@@ -141,23 +205,82 @@ export default function AprobacionOCPanel() {
                   <th className="w-20 px-3 py-1.5 text-right">Cant.</th>
                   <th className="w-28 px-3 py-1.5 text-right">Precio neto</th>
                   <th className="w-28 px-3 py-1.5 text-right">Subtotal</th>
+                  <th className="w-24 px-3 py-1.5 text-center">Consultar</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {oc.lineas.map((l, i) => (
-                  <tr key={`${l.codigo}-${i}`}>
+                {oc.lineas.map((l, i) => {
+                  const consulta = oc.consultas[String(l.linea)];
+                  const marcada = (marcadas[oc.numero] ?? []).includes(l.linea);
+                  return (
+                  <tr key={`${l.codigo}-${i}`} className={consulta ? "bg-red-50" : undefined}>
                     <td className="px-3 py-1.5">
                       {l.descripcion}
                       <span className="block text-[11px] text-muted-foreground">{l.codigo}</span>
+                      {consulta && (
+                        <span className="mt-0.5 block text-[11px] font-semibold text-red-700">
+                          En consulta: «{consulta.mensaje}» — {consulta.por},{" "}
+                          {new Date(consulta.ts).toLocaleDateString("es-CL")}
+                          <button
+                            type="button"
+                            onClick={() => aclarar(oc.numero, l.linea)}
+                            className="ml-2 underline hover:no-underline"
+                          >
+                            Marcar aclarado
+                          </button>
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.cantidad}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(l.precio)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(l.cantidad * l.precio)}</td>
+                    <td className="px-3 py-1.5 text-center">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={marcada || !!consulta}
+                        aria-label={`Consultar por ${l.descripcion}`}
+                        disabled={!!consulta || enviando !== null}
+                        onClick={() => marcar(oc.numero, l.linea)}
+                        className={`inline-block h-5 w-5 rounded-full border-2 align-middle ${
+                          marcada || consulta
+                            ? "border-red-600 bg-red-600"
+                            : "border-foreground/60 hover:border-red-600"
+                        }`}
+                      />
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
+          {(marcadas[oc.numero]?.length ?? 0) > 0 && (
+            <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3">
+              <label className="block text-xs font-bold uppercase tracking-wide text-red-700">
+                Consulta a Adquisiciones ({marcadas[oc.numero].length}{" "}
+                {marcadas[oc.numero].length === 1 ? "artículo" : "artículos"})
+                <textarea
+                  value={mensajes[oc.numero] ?? ""}
+                  onChange={(e) => setMensajes((p) => ({ ...p, [oc.numero]: e.target.value }))}
+                  maxLength={2000}
+                  rows={3}
+                  placeholder="¿Qué necesitas aclarar?"
+                  className="mt-1 w-full rounded-lg border border-border bg-card p-2 text-sm font-normal normal-case text-card-foreground"
+                />
+              </label>
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  disabled={enviando !== null || !(mensajes[oc.numero] ?? "").trim()}
+                  onClick={() => consultar(oc.numero)}
+                  className="inline-flex h-9 items-center rounded-lg bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {enviando === oc.numero ? "Enviando…" : "Enviar correo a Adquisiciones"}
+                </button>
+              </div>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <a
               href={`/api/oc-aprobacion/pdf?numero=${oc.numero}`}
@@ -183,7 +306,9 @@ export default function AprobacionOCPanel() {
                   onClick={() => aprobar(oc.numero)}
                   className="inline-flex h-9 items-center rounded-lg bg-success px-4 text-sm font-bold text-white shadow-sm hover:opacity-90 disabled:opacity-60"
                 >
-                  {aprobando === oc.numero ? "Aprobando…" : `Confirmar: aprobar OC ${oc.numero} por ${clp(oc.total)}`}
+                  {aprobando === oc.numero ? "Aprobando…" : `Confirmar: aprobar OC ${oc.numero} por ${clp(oc.total)}${
+                    Object.keys(oc.consultas).length > 0 ? " (tiene consultas abiertas)" : ""
+                  }`}
                 </button>
               </>
             ) : (
