@@ -13,6 +13,34 @@ export const dynamic = "force-dynamic";
 const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
 const error = (msg: string, status: number) => NextResponse.json({ error: msg }, { status });
 
+const esc = (t: string) =>
+  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Tabla del correo: qué línea de la OC es, cantidad, precio neto y subtotal. */
+function tablaLineas(
+  numero: number,
+  items: { linea: number; codigo: string; descripcion: string; cantidad: string; precio: string; subtotal: string }[]
+): string {
+  const celda = "padding:9px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;vertical-align:top";
+  const num = `${celda};text-align:right;white-space:nowrap`;
+  const cab = "padding:6px 8px;font-size:11px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #e5e7eb";
+  return (
+    `<p style="margin:24px 0 8px;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#b91c1c">Líneas consultadas de la OC ${numero}</p>` +
+    `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">` +
+    `<tr><th align="left" style="${cab}">Línea</th><th align="left" style="${cab}">Artículo</th>` +
+    `<th align="right" style="${cab}">Cant.</th><th align="right" style="${cab}">Precio neto</th><th align="right" style="${cab}">Subtotal</th></tr>` +
+    items
+      .map(
+        (i) =>
+          `<tr><td style="${celda};font-weight:bold">${i.linea}</td>` +
+          `<td style="${celda}">${esc(i.descripcion)}<br><span style="font-size:11px;color:#6b7280">${esc(i.codigo)}</span></td>` +
+          `<td style="${num}">${i.cantidad}</td><td style="${num}">${i.precio}</td><td style="${num};font-weight:bold">${i.subtotal}</td></tr>`
+      )
+      .join("") +
+    `</table>`
+  );
+}
+
 /** La OC, solo si está pendiente y es de un área de quien consulta. */
 async function acceso(numero: number) {
   const email = await getGoogleEmail();
@@ -48,18 +76,23 @@ export async function POST(request: Request) {
     const elegidas = d.lineas.filter((l) => pedidas.includes(l.linea));
     if (elegidas.length === 0) return error("Los artículos ya no están en la OC. Actualiza.", 409);
 
-    const datos = [
-      oc.folio ? `Pedido: ${oc.folio}` : "",
-      `OC: ${numero}`,
-      `Proveedor: ${d.proveedor || oc.proveedor}`,
-      `Área: ${oc.area}`,
-      `Centro de negocio: ${d.centro || oc.centro}`,
-      `Fecha de emisión: ${d.fecha || oc.fecha}`,
-      `Total OC: ${clp(d.total)}`,
-    ].filter(Boolean);
+    const datos: [string, string][] = [
+      ["Pedido", oc.folio],
+      ["OC", String(numero)],
+      ["Proveedor", d.proveedor || oc.proveedor],
+      ["Área", oc.area],
+      ["Centro de negocio", d.centro || oc.centro],
+      ["Fecha de emisión", d.fecha || oc.fecha],
+      ["Total OC", clp(d.total)],
+    ];
+    // El N° de línea es la posición en la OC (el mismo orden del PDF y de la pantalla).
     const items = elegidas.map((l) => ({
-      cantidad: `${l.pedida.toLocaleString("es-CL")} × ${clp(l.precio)} = ${clp(l.pedida * l.precio)}`,
-      nombre: `${l.codigo} · ${l.descripcion}`,
+      linea: d.lineas.indexOf(l) + 1,
+      codigo: l.codigo,
+      descripcion: l.descripcion,
+      cantidad: l.pedida.toLocaleString("es-CL"),
+      precio: clp(l.precio),
+      subtotal: clp(l.pedida * l.precio),
     }));
     const pdf = await pdfDeOCConPedido(numero, oc.folio).catch(() => null);
     const url = oc.folio
@@ -73,22 +106,26 @@ export async function POST(request: Request) {
       texto: [
         "Estimados,",
         "",
-        "Tengo una consulta antes de aprobar esta orden de compra:",
+        `Tengo una consulta antes de aprobar la OC ${numero}:`,
         "",
         mensaje,
         "",
-        "Artículos consultados:",
-        ...items.map((i) => `- ${i.nombre} (${i.cantidad})`),
+        ...items.map(
+          (i) =>
+            `Línea ${i.linea} de la OC ${numero}: ${i.codigo} · ${i.descripcion} — Cantidad: ${i.cantidad} · Precio neto: ${i.precio} · Subtotal: ${i.subtotal}`
+        ),
         "",
-        ...datos,
+        ...datos.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`),
         "",
         "Saludos.",
       ].join("\n"),
       html: correoHtml({
         etiqueta: oc.folio ? `Pedido ${oc.folio}` : `OC ${numero}`,
         titulo: `Consulta sobre la OC ${numero}`,
-        parrafos: [`Consulta: ${mensaje}`, ...datos],
-        listas: [{ titulo: "Artículos consultados", tono: "pendiente", items }],
+        introduccion: `Tengo una consulta antes de aprobar la OC ${numero}:`,
+        alerta: mensaje,
+        filas: datos,
+        htmlExtra: tablaLineas(numero, items),
         ...(url ? { boton: { texto: "Ver pedido", url } } : {}),
       }),
       imagenes: [logoIncrustado()],

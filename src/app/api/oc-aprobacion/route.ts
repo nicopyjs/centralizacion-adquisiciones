@@ -72,6 +72,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "OC no encontrada entre tus pendientes." }, { status: 404 });
     }
     const p = (await listarOCPendientes()).find((x) => x.numero === numero);
+    // Con consultas abiertas no se aprueba: primero hay que marcarlas como aclaradas.
+    const abiertas = Object.keys(await leerConsultas(numero)).length;
+    if (abiertas > 0) {
+      return NextResponse.json(
+        { error: `La OC ${numero} tiene ${abiertas} artículo(s) en consulta. Márcalos como aclarados antes de aprobar.` },
+        { status: 409 }
+      );
+    }
     const d = await detalleOC(numero);
     if (!d) return NextResponse.json({ error: "La OC no existe en Defontana." }, { status: 404 });
     // Si ya estaba aprobada (p. ej. desde Defontana), solo se cierra el aviso.
