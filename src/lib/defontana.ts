@@ -1623,6 +1623,19 @@ export async function crearOC(
   throw new Error("Defontana rechazó los campos personalizados de la OC.");
 }
 
+/**
+ * Aprueba comercialmente una OC (PurchaseOrder/ApproveCommercial, del Swagger;
+ * probado en `replapi` el 2026-12-10: approveState PC → AC, la OC pasa de «Ingresado»
+ * a «Aprobado»). Lanza si Defontana responde success:false.
+ */
+export async function aprobarOC(numero: number): Promise<void> {
+  const r = await llamar<{ success: boolean; message?: string | null; exceptionMessage?: string | null }>(
+    `/api/PurchaseOrder/ApproveCommercial?number=${numero}`,
+    { method: "POST", body: {} }
+  );
+  if (!r.success) throw new Error(r.exceptionMessage || r.message || "Defontana no aprobó la OC.");
+}
+
 /** Código con el que la planilla de pedidos guarda un artículo que no está en el catálogo. */
 export const CODIGO_ARTICULO_MANUAL = "MANUAL";
 

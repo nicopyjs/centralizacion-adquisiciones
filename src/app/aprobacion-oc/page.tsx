@@ -13,7 +13,7 @@ export default function AprobacionOCPage() {
         <h1 className="text-xl font-extrabold tracking-tight text-primary">Aprobación de OC</h1>
         <span aria-hidden className="mt-1 mb-1 block h-1 w-10 rounded-full bg-brand" />
         <p className="text-sm text-muted-foreground">
-          Órdenes de compra creadas desde Gestión de Pedidos que esperan tu aprobación en Defontana.
+          Órdenes de compra creadas desde Gestión de Pedidos que esperan tu aprobación.
         </p>
       </header>
       <AprobacionOCPanel />

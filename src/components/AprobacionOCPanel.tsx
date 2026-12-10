@@ -18,12 +18,34 @@ type OCPendiente = {
 };
 
 const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
-const ERP_OC = "https://erp.defontana.com/#/Compras/OrdenCompra/ListadoDocumentosV2";
 
 export default function AprobacionOCPanel() {
   const [ocs, setOcs] = useState<OCPendiente[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  // Aprobación en dos pasos: primero «Aprobar», luego «Confirmar».
+  const [confirmando, setConfirmando] = useState<number | null>(null);
+  const [aprobando, setAprobando] = useState<number | null>(null);
+
+  async function aprobar(numero: number) {
+    setAprobando(numero);
+    setError(null);
+    try {
+      const r = await fetch("/api/oc-aprobacion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ numero }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "No se pudo aprobar.");
+      setOcs((prev) => (prev ?? []).filter((o) => o.numero !== numero));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo aprobar.");
+    } finally {
+      setAprobando(null);
+      setConfirmando(null);
+    }
+  }
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -123,14 +145,35 @@ export default function AprobacionOCPanel() {
             >
               Ver PDF
             </a>
-            <a
-              href={ERP_OC}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-sm font-bold text-accent-foreground shadow-sm hover:bg-accent-hover"
-            >
-              Aprobar en Defontana ↗
-            </a>
+            {confirmando === oc.numero ? (
+              <>
+                <button
+                  type="button"
+                  disabled={aprobando !== null}
+                  onClick={() => setConfirmando(null)}
+                  className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={aprobando !== null}
+                  onClick={() => aprobar(oc.numero)}
+                  className="inline-flex h-9 items-center rounded-lg bg-success px-4 text-sm font-bold text-white shadow-sm hover:opacity-90 disabled:opacity-60"
+                >
+                  {aprobando === oc.numero ? "Aprobando…" : `Confirmar: aprobar OC ${oc.numero} por ${clp(oc.total)}`}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={aprobando !== null}
+                onClick={() => setConfirmando(oc.numero)}
+                className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-sm font-bold text-accent-foreground shadow-sm hover:bg-accent-hover"
+              >
+                Aprobar
+              </button>
+            )}
           </div>
         </article>
       ))}
