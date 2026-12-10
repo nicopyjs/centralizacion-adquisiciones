@@ -16,21 +16,29 @@ export async function estamparPedido(pdf: Buffer, folio: string): Promise<Buffer
     if (Math.abs(width - 612) > 2 || Math.abs(height - 792) > 2) return pdf;
     const negrita = await doc.embedFont(StandardFonts.HelveticaBold);
     const rojo = rgb(0.78, 0.05, 0.05);
-    const top = 264.2; // desde arriba: la fila de «MONEDA» va de 265.5 a 276
-    const alto = 12.6;
-    const x = 308;
+    // La fila de «MONEDA» va de 265.5 a 276 (desde arriba); el texto parte en x = 310,
+    // igual que las etiquetas «FORMA PAGO», «VENCIMIENTO», etc., y el recuadro queda
+    // centrado en la fila sin tocar los bordes de la tabla.
+    const centro = 270.9;
+    const alto = 10;
+    const tamano = 8;
     const texto = `PEDIDO:  ${folio.toUpperCase()}`;
-    const ancho = negrita.widthOfTextAtSize(texto, 8.5) + 12;
+    const ancho = negrita.widthOfTextAtSize(texto, tamano) + 7;
     pagina.drawRectangle({
-      x,
-      y: height - top - alto,
+      x: 306.5,
+      y: height - centro - alto / 2,
       width: ancho,
       height: alto,
       borderColor: rojo,
-      borderWidth: 1.2,
-      color: rgb(1, 1, 1),
+      borderWidth: 0.9,
     });
-    pagina.drawText(texto, { x: x + 6, y: height - top - alto + 3.4, size: 8.5, font: negrita, color: rojo });
+    pagina.drawText(texto, {
+      x: 310,
+      y: height - centro - tamano * 0.36,
+      size: tamano,
+      font: negrita,
+      color: rojo,
+    });
     return Buffer.from(await doc.save());
   } catch (err) {
     console.error("PDF de OC: no se pudo agregar el pedido:", err instanceof Error ? err.message : err);
