@@ -100,8 +100,9 @@ export default function AprobacionOCPanel() {
                 OC {oc.numero} · {oc.proveedor || "Proveedor"}
               </h2>
               <p className="text-xs text-muted-foreground">
-                Pedido <b>{oc.folio}</b> · {oc.area} · {oc.centro || "sin centro"} · creada{" "}
-                {new Date(oc.ts).toLocaleDateString("es-CL")} por {oc.creadaPor}
+                {oc.folio ? (<>Pedido <b>{oc.folio}</b> · </>) : null}
+                {oc.area} · {oc.centro || "sin centro"} · emitida {oc.fecha}
+                {oc.creadaPor ? ` · creada por ${oc.creadaPor}` : ""}
               </p>
             </div>
             <div className="text-right">

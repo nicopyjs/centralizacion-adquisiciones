@@ -1,6 +1,6 @@
 import { avisarAlSolicitante } from "@/lib/avisos";
 import { db } from "@/lib/chat";
-import { detalleOC } from "@/lib/defontana";
+import { detalleOC, ocsIngresadas } from "@/lib/defontana";
 
 /**
  * OC creadas desde la app que esperan aprobación en Defontana. Defontana no avisa
@@ -87,4 +87,57 @@ export async function listarOCPendientes(): Promise<OCPendiente[]> {
     if (p) lista.push(p);
   }
   return lista.sort((a, b) => b.ts - a.ts);
+}
+
+/** Área según el prefijo del centro de negocio (RCT, SST, INT, TYP); lo demás es «Otras áreas». */
+export function areaDeCentro(centro: string): string {
+  switch (centro.trim().slice(0, 3).toUpperCase()) {
+    case "INT":
+      return "Instalaciones";
+    case "RCT":
+      return "Refacciones";
+    case "SST":
+      return "Servicio Técnico";
+    case "TYP":
+      return "Transición y Postventa";
+    default:
+      return "Otras áreas";
+  }
+}
+
+export type OCPorAprobar = {
+  numero: number;
+  area: string;
+  folio: string;
+  proveedor: string;
+  centro: string;
+  fecha: string;
+  /** Cuenta que la creó desde la app; vacío si se creó directo en Defontana. */
+  creadaPor: string;
+  ts: number;
+};
+
+/**
+ * Todas las OC «Ingresado» de Defontana (últimos 90 días) de las áreas dadas, hayan
+ * nacido en la app o no. El pedido sale del registro de la app o del comentario
+ * («Pedido INT-12») que la app pone al crearlas.
+ */
+export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
+  const [ingresadas, registro] = await Promise.all([ocsIngresadas(90), listarOCPendientes()]);
+  const reg = new Map(registro.map((p) => [p.numero, p]));
+  return ingresadas
+    .map((o): OCPorAprobar => {
+      const p = reg.get(o.numero);
+      return {
+        numero: o.numero,
+        area: p?.area || areaDeCentro(o.centro),
+        folio: p?.folio || /\b([A-Z]{3}-\d+)\b/.exec(o.comentario.toUpperCase())?.[1] || "",
+        proveedor: o.proveedor,
+        centro: o.centro,
+        fecha: o.fecha,
+        creadaPor: p?.enviadoPor ?? "",
+        ts: p?.ts ?? 0,
+      };
+    })
+    .filter((o) => areas.includes(o.area.trim().toLowerCase()));
 }

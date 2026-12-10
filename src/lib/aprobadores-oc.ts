@@ -14,6 +14,7 @@ const TODAS = [
   "refacciones",
   "servicio técnico",
   "transición y postventa",
+  "otras áreas",
 ];
 
 /** Áreas cuyas OC puede ver esta cuenta; lista vacía si no tiene acceso. */

@@ -1454,6 +1454,56 @@ export async function buscarOCsDeProveedor(texto: string): Promise<OCListada[]> 
   return out.sort((a, b) => b.numero - a.numero);
 }
 
+export type OCIngresada = {
+  numero: number;
+  proveedor: string;
+  /** "YYYY-MM-DD" */
+  fecha: string;
+  centro: string;
+  comentario: string;
+};
+
+/**
+ * OC en estado «Ingresado» (pendientes de aprobación) emitidas en los últimos
+ * `dias` días, de todas las áreas. `PurchaseOrder/List` no filtra por ese estado
+ * con un código verificado, así que se lee el período completo y se filtra el texto.
+ */
+export async function ocsIngresadas(dias = 90): Promise<OCIngresada[]> {
+  const ymd = (d: Date) => d.toISOString().slice(0, 10);
+  const hoy = new Date();
+  const desde = new Date(hoy.getTime() - dias * 86_400_000);
+  const out: OCIngresada[] = [];
+  for (let pagina = 0; pagina < 30; pagina++) {
+    const r = await llamar<{
+      success: boolean;
+      message?: string | null;
+      data?: {
+        number: number;
+        providerName: string;
+        emissionDate: string;
+        status: string;
+        businessCenterId?: string | null;
+        comment?: string | null;
+      }[];
+    }>(
+      `/api/PurchaseOrder/List?FromDate=${ymd(desde)}&ToDate=${ymd(hoy)}&ItemsPerPage=100&Page=${pagina}&Status=0`
+    );
+    if (!r.success) throw new Error(r.message || "No se pudieron leer las OC.");
+    for (const o of r.data ?? []) {
+      if ((o.status ?? "").trim() !== "Ingresado") continue;
+      out.push({
+        numero: o.number,
+        proveedor: o.providerName ?? "",
+        fecha: (o.emissionDate ?? "").slice(0, 10),
+        centro: (o.businessCenterId ?? "").trim(),
+        comentario: (o.comment ?? "").trim(),
+      });
+    }
+    if ((r.data?.length ?? 0) < 100) break;
+  }
+  return out.sort((a, b) => b.numero - a.numero);
+}
+
 export type CondicionPago = { codigo: string; nombre: string };
 
 /** Catálogo de condiciones de pago (Sale/GetPaymentConditions, verificado en `replapi` el 2026-11-24). */
