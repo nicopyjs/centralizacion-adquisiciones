@@ -1,27 +1,57 @@
+import { type Area, areaLabel, esArea } from "@/lib/auth";
+import { db } from "@/lib/chat";
 import { perfilDeEmail } from "@/lib/usuarios";
 
 /**
- * Quién ve la pestaña «Aprobación OC» y de qué áreas (texto de la columna «Área»
- * de la planilla, en minúsculas). Los admins ven todas.
+ * Quién ve la pestaña «Aprobación OC» y las OC de qué áreas. Se administra en la
+ * pestaña Usuarios (solo admin) y se guarda en la base de datos; los admins aprueban
+ * todas. «otras» son las OC cuyo centro no es de ninguna de las cuatro áreas.
  */
-const POR_CUENTA: Record<string, string[]> = {
+export type AreaAprobacion = Area | "otras";
+
+const CLAVE = "aprobadores-oc:config";
+
+/** Lista inicial, mientras no se haya guardado ningún cambio. */
+const INICIAL: Record<string, AreaAprobacion[]> = {
   "felipe.bustos@nebchile.cl": ["instalaciones", "refacciones"],
-  "ercio@nebchile.cl": ["servicio técnico", "transición y postventa"],
+  "ercio@nebchile.cl": ["servicio-tecnico", "transicion-postventa"],
 };
 
-const TODAS = [
+export const esAreaAprobacion = (v: unknown): v is AreaAprobacion => v === "otras" || esArea(v);
+
+export async function leerAprobadores(): Promise<Record<string, AreaAprobacion[]>> {
+  const guardado = await db().get<Record<string, AreaAprobacion[]>>(CLAVE);
+  return guardado && typeof guardado === "object" ? guardado : { ...INICIAL };
+}
+
+/** Define las áreas que aprueba una cuenta; lista vacía = ya no aprueba. */
+export async function guardarAprobador(email: string, areas: AreaAprobacion[]): Promise<void> {
+  const cfg = await leerAprobadores();
+  if (areas.length === 0) delete cfg[email];
+  else cfg[email] = Array.from(new Set(areas));
+  await db().set(CLAVE, cfg);
+}
+
+/** Como aparece el área en la planilla, en minúsculas (para comparar). */
+const etiqueta = (a: AreaAprobacion) => (a === "otras" ? "otras áreas" : areaLabel(a).toLowerCase());
+
+const TODAS: AreaAprobacion[] = [
   "instalaciones",
   "refacciones",
-  "servicio técnico",
-  "transición y postventa",
-  "otras áreas",
+  "servicio-tecnico",
+  "transicion-postventa",
+  "otras",
 ];
 
-/** Áreas cuyas OC puede ver esta cuenta; lista vacía si no tiene acceso. */
+/** Áreas cuyas OC puede ver y aprobar esta cuenta; lista vacía si no tiene acceso. */
 export async function areasAprobador(email: string | null): Promise<string[]> {
   if (!email) return [];
   const e = email.trim().toLowerCase();
-  if (POR_CUENTA[e]) return POR_CUENTA[e];
   const usuario = await perfilDeEmail(e).catch(() => null);
-  return usuario?.admin ? TODAS : [];
+  // Sin acceso a la app no aprueba, aunque figure en la lista de aprobadores.
+  if (!usuario) return [];
+  if (usuario.admin) return TODAS.map(etiqueta);
+  // Si la base no responde, nadie más que el admin aprueba.
+  const cfg = await leerAprobadores().catch(() => ({}) as Record<string, AreaAprobacion[]>);
+  return (cfg[e] ?? []).map(etiqueta);
 }

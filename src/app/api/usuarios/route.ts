@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { esAreaAprobacion, guardarAprobador } from "@/lib/aprobadores-oc";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { eliminarUsuario, guardarUsuario, perfilDeEmail, validarEntrada } from "@/lib/usuarios";
 
@@ -6,7 +7,8 @@ import { eliminarUsuario, guardarUsuario, perfilDeEmail, validarEntrada } from "
  * Administración de cuentas: solo el admin. Los cambios valen en todas las instancias en
  * unos 15 segundos (y cierran las sesiones abiertas de quien pierda el acceso).
  *
- * POST { accion: "guardar", email, perfil, areas, ve, nombres }   agrega o actualiza
+ * POST { accion: "guardar", email, perfil, areas, ve, nombres, aprueba }   agrega o actualiza
+ *        (aprueba: áreas cuyas OC puede aprobar; vacío = no aprueba)
  * POST { accion: "eliminar", email }                              quita la cuenta
  */
 export async function POST(request: Request) {
@@ -22,6 +24,9 @@ export async function POST(request: Request) {
       const v = validarEntrada(body);
       if (typeof v === "string") return NextResponse.json({ error: v }, { status: 400 });
       await guardarUsuario(v.email, v.entrada);
+      if (Array.isArray(body.aprueba)) {
+        await guardarAprobador(v.email, body.aprueba.filter(esAreaAprobacion));
+      }
       return NextResponse.json({ ok: true, email: v.email });
     }
     if (body.accion === "eliminar") {
@@ -30,6 +35,7 @@ export async function POST(request: Request) {
       if (!(await eliminarUsuario(v.email))) {
         return NextResponse.json({ error: "Esa cuenta no está en la lista." }, { status: 404 });
       }
+      await guardarAprobador(v.email, []);
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: "Acción no válida." }, { status: 400 });

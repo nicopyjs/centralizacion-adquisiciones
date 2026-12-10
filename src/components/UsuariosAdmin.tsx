@@ -12,6 +12,8 @@ export type UsuarioUI = {
   ve: "todo" | "area" | "propios";
   nombres: string[];
   fijo: boolean;
+  /** Áreas cuyas OC puede aprobar (pestaña «Aprobación OC»). */
+  aprueba: (Area | "otras")[];
   /** Pedidos que encontró la app para esta cuenta (según lo que ve). */
   pedidos: number;
 };
@@ -24,6 +26,7 @@ type Borrador = {
   areas: Area[];
   ve: "area" | "propios";
   nombres: string[];
+  aprueba: (Area | "otras")[];
 };
 
 const PERFIL_LABEL = { admin: "Admin", adquisiciones: "Adquisiciones", supervisor: "Supervisor" } as const;
@@ -58,12 +61,17 @@ export default function UsuariosAdmin({
 
   const areaLabel = (a: Area) => areas.find((x) => x.id === a)?.label ?? a;
 
+  const opcionesAprueba: { id: Area | "otras"; label: string }[] = [
+    ...areas,
+    { id: "otras", label: "Otras (generales)" },
+  ];
+
   function nuevo() {
     setError(null);
     setAviso(null);
     setConfirmando(null);
     setNombreNuevo("");
-    setBorrador({ original: "", email: "", perfil: "supervisor", areas: [], ve: "propios", nombres: [] });
+    setBorrador({ original: "", email: "", perfil: "supervisor", areas: [], ve: "propios", nombres: [], aprueba: [] });
   }
 
   function editar(u: UsuarioUI) {
@@ -78,6 +86,7 @@ export default function UsuariosAdmin({
       areas: u.areas,
       ve: u.ve === "propios" ? "propios" : "area",
       nombres: u.nombres,
+      aprueba: u.aprueba,
     });
   }
 
@@ -117,7 +126,7 @@ export default function UsuariosAdmin({
     const nombres =
       pendiente && !borrador.nombres.includes(pendiente) ? [...borrador.nombres, pendiente] : borrador.nombres;
     void enviar(
-      { accion: "guardar", email: borrador.email, perfil: borrador.perfil, areas: borrador.areas, ve: borrador.ve, nombres },
+      { accion: "guardar", email: borrador.email, perfil: borrador.perfil, areas: borrador.areas, ve: borrador.ve, nombres, aprueba: borrador.aprueba },
       borrador.original ? "Cambios guardados." : "Usuario agregado."
     );
   }
@@ -228,6 +237,28 @@ export default function UsuariosAdmin({
             <span className="text-muted-foreground">—</span>
           )}
         </td>
+        <td className={td}>
+          <div className="space-y-1">
+            {opcionesAprueba.map((a) => (
+              <label key={a.id} className="flex items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-accent"
+                  checked={b.aprueba.includes(a.id)}
+                  onChange={() =>
+                    setBorrador({
+                      ...b,
+                      aprueba: b.aprueba.includes(a.id)
+                        ? b.aprueba.filter((x) => x !== a.id)
+                        : [...b.aprueba, a.id],
+                    })
+                  }
+                />
+                {a.label}
+              </label>
+            ))}
+          </div>
+        </td>
         <td className={`${td} text-right text-muted-foreground`}>—</td>
         <td className={`${td} whitespace-nowrap text-right`}>
           <button type="button" onClick={guardar} disabled={trabajando} className={botonAcento}>
@@ -262,7 +293,7 @@ export default function UsuariosAdmin({
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
-        <table className="w-full min-w-[980px] text-sm">
+        <table className="w-full min-w-[1120px] text-sm">
           <thead className="bg-muted/60">
             <tr>
               <th className={th}>Correo</th>
@@ -270,6 +301,7 @@ export default function UsuariosAdmin({
               <th className={th}>Áreas</th>
               <th className={th}>Qué ve</th>
               <th className={th}>Nombre en los pedidos</th>
+              <th className={th}>Aprueba OC de</th>
               <th className={`${th} text-right`}>Pedidos</th>
               <th className={`${th} text-right`}>Acciones</th>
             </tr>
@@ -308,6 +340,21 @@ export default function UsuariosAdmin({
                           {n}
                         </span>
                       ))
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className={td}>
+                    {u.perfil === "admin" ? (
+                      "Todas"
+                    ) : u.aprueba.length ? (
+                      opcionesAprueba
+                        .filter((a) => u.aprueba.includes(a.id))
+                        .map((a) => (
+                          <span key={a.id} className="block">
+                            {a.label}
+                          </span>
+                        ))
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}

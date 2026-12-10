@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import UsuariosAdmin from "@/components/UsuariosAdmin";
+import { leerAprobadores } from "@/lib/aprobadores-oc";
 import { AREAS, areaLabel } from "@/lib/auth";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
@@ -21,6 +22,7 @@ export default async function UsuariosPage() {
   if (!(await perfilDeEmail(email))?.admin) notFound();
 
   const usuarios = await listaUsuarios();
+  const aprobadores = await leerAprobadores();
 
   // Pedidos por solicitante y área (un pedido = un folio, aunque tenga muchas líneas).
   const filas = await readRange(articulosSheetId(), "Pedidos!A2:D").catch(() => [] as string[][]);
@@ -43,6 +45,7 @@ export default async function UsuariosPage() {
 
   const conPedidos = usuarios.map((u) => ({
     ...u,
+    aprueba: aprobadores[u.email] ?? [],
     pedidos:
       u.ve === "propios"
         ? u.nombres.reduce((a, n) => a + pedidosDe(n), 0)
@@ -64,11 +67,11 @@ export default async function UsuariosPage() {
   const td = "px-3 py-2 align-top";
 
   return (
-    <div className="mx-auto w-full max-w-[1200px]">
+    <div className="mx-auto w-full max-w-[1360px]">
       <header className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-primary">Usuarios</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Quién entra a la app, a qué áreas y qué pedidos ve cada cuenta. Los cambios valen en unos 15 segundos; si
+          Quién entra a la app, a qué áreas, qué pedidos ve cada cuenta y las OC de qué áreas puede aprobar. Los cambios valen en unos 15 segundos; si
           quitas a alguien o le quitas un área, pierde el acceso aunque tenga la sesión abierta. Tu cuenta (admin)
           está fija en el código.
         </p>
