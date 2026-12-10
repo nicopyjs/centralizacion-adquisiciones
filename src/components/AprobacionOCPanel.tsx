@@ -26,6 +26,15 @@ export default function AprobacionOCPanel() {
   // Aprobación en dos pasos: primero «Aprobar», luego «Confirmar».
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [aprobando, setAprobando] = useState<number | null>(null);
+  // Cada OC parte colapsada (solo el título); un clic la abre o la cierra.
+  const [abiertas, setAbiertas] = useState<Set<number>>(new Set());
+  const alternar = (numero: number) =>
+    setAbiertas((prev) => {
+      const sig = new Set(prev);
+      if (sig.has(numero)) sig.delete(numero);
+      else sig.add(numero);
+      return sig;
+    });
 
   async function aprobar(numero: number) {
     setAprobando(numero);
@@ -94,7 +103,12 @@ export default function AprobacionOCPanel() {
       )}
       {ocs?.map((oc) => (
         <article key={oc.numero} className="rounded-xl border border-border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => alternar(oc.numero)}
+            aria-expanded={abiertas.has(oc.numero)}
+            className="flex w-full flex-wrap items-start justify-between gap-3 text-left"
+          >
             <div className="min-w-0">
               <h2 className="text-base font-extrabold text-primary">
                 OC {oc.numero} · {oc.proveedor || "Proveedor"}
@@ -105,13 +119,20 @@ export default function AprobacionOCPanel() {
                 {oc.creadaPor ? ` · creada por ${oc.creadaPor}` : ""}
               </p>
             </div>
-            <div className="text-right">
-              <p className="text-lg font-extrabold tabular-nums text-primary">{clp(oc.total)}</p>
-              <p className="text-[11px] text-muted-foreground">
-                Neto {clp(oc.neto)} · IVA {clp(oc.iva)}
-              </p>
+            <div className="flex items-start gap-3">
+              <div className="text-right">
+                <p className="text-lg font-extrabold tabular-nums text-primary">{clp(oc.total)}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Neto {clp(oc.neto)} · IVA {clp(oc.iva)}
+                </p>
+              </div>
+              <span aria-hidden className="mt-1 text-muted-foreground">
+                {abiertas.has(oc.numero) ? "▲" : "▼"}
+              </span>
             </div>
-          </div>
+          </button>
+          {abiertas.has(oc.numero) && (
+            <>
           <div className="mt-3 overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -176,6 +197,8 @@ export default function AprobacionOCPanel() {
               </button>
             )}
           </div>
+            </>
+          )}
         </article>
       ))}
     </div>
