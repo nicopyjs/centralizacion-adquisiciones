@@ -26,6 +26,8 @@ export default function AprobacionOCPanel() {
   const [ocs, setOcs] = useState<OCPendiente[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  // Hay cuentas que solo miran: sin botones de aprobar ni de consulta.
+  const [puedeAprobar, setPuedeAprobar] = useState(false);
   // Aprobación en dos pasos: primero «Aprobar», luego «Confirmar».
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [aprobando, setAprobando] = useState<number | null>(null);
@@ -125,6 +127,7 @@ export default function AprobacionOCPanel() {
       const d = await r.json();
       if (!r.ok) throw new Error(r.status === 401 ? "Tu cuenta no tiene acceso a esta sección." : d.error);
       setOcs(d.ocs ?? []);
+      setPuedeAprobar(d.puedeAprobar === true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo leer la lista.");
     } finally {
@@ -140,7 +143,7 @@ export default function AprobacionOCPanel() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-semibold text-card-foreground">
-          {ocs ? `${ocs.length} OC por aprobar` : "Cargando…"}
+          {ocs ? `${ocs.length} OC ${puedeAprobar ? "por aprobar" : "pendientes de aprobación · solo lectura"}` : "Cargando…"}
         </p>
         <button
           type="button"
@@ -207,7 +210,7 @@ export default function AprobacionOCPanel() {
                   <th className="w-20 px-3 py-1.5 text-right">Cant.</th>
                   <th className="w-28 px-3 py-1.5 text-right">Precio neto</th>
                   <th className="w-28 px-3 py-1.5 text-right">Subtotal</th>
-                  <th className="w-24 px-3 py-1.5 text-center">Consultar</th>
+                  {puedeAprobar && <th className="w-24 px-3 py-1.5 text-center">Consultar</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -223,19 +226,22 @@ export default function AprobacionOCPanel() {
                         <span className="mt-0.5 block text-[11px] font-semibold text-red-700">
                           En consulta: «{consulta.mensaje}» — {consulta.por},{" "}
                           {new Date(consulta.ts).toLocaleDateString("es-CL")}
-                          <button
-                            type="button"
-                            onClick={() => aclarar(oc.numero, l.linea)}
-                            className="ml-2 underline hover:no-underline"
-                          >
-                            Marcar aclarado
-                          </button>
+                          {puedeAprobar && (
+                            <button
+                              type="button"
+                              onClick={() => aclarar(oc.numero, l.linea)}
+                              className="ml-2 underline hover:no-underline"
+                            >
+                              Marcar aclarado
+                            </button>
+                          )}
                         </span>
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.cantidad}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(l.precio)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(l.cantidad * l.precio)}</td>
+                    {puedeAprobar && (
                     <td className="px-3 py-1.5 text-center">
                       <button
                         type="button"
@@ -251,6 +257,7 @@ export default function AprobacionOCPanel() {
                         }`}
                       />
                     </td>
+                    )}
                   </tr>
                   );
                 })}
@@ -292,7 +299,7 @@ export default function AprobacionOCPanel() {
             >
               Ver PDF
             </a>
-            {Object.keys(oc.consultas).length > 0 ? (
+            {!puedeAprobar ? null : Object.keys(oc.consultas).length > 0 ? (
               <>
                 <span className="self-center text-xs font-semibold text-red-700">
                   Resuelve las consultas para poder aprobar.

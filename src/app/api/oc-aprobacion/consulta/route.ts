@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { areasAprobador } from "@/lib/aprobadores-oc";
+import { areasAprobador, puedeAprobar } from "@/lib/aprobadores-oc";
 import { correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES } from "@/lib/correos";
 import { detalleOC } from "@/lib/defontana";
@@ -71,6 +71,7 @@ export async function POST(request: Request) {
     const a = await acceso(numero);
     if ("fallo" in a) return a.fallo;
     const { email, oc } = a;
+    if (!(await puedeAprobar(email))) return error("Tu cuenta solo puede ver las OC.", 403);
     const d = await detalleOC(numero);
     if (!d) return error("La OC no existe en Defontana.", 404);
     const elegidas = d.lineas.filter((l) => pedidas.includes(l.linea));
@@ -153,6 +154,7 @@ export async function DELETE(request: Request) {
   try {
     const a = await acceso(numero);
     if ("fallo" in a) return a.fallo;
+    if (!(await puedeAprobar(a.email))) return error("Tu cuenta solo puede ver las OC.", 403);
     await aclararConsulta(numero, linea);
     return NextResponse.json({ ok: true });
   } catch (err) {
