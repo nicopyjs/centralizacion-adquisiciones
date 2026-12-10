@@ -1,5 +1,6 @@
 import { avisarAlSolicitante } from "@/lib/avisos";
 import { db } from "@/lib/chat";
+import { articulosSheetId, readRange } from "@/lib/google-sheets";
 import { detalleOC, ocsIngresadas } from "@/lib/defontana";
 
 /**
@@ -19,12 +20,15 @@ export type OCPendiente = {
 
 const INDICE = "ocpend:indice";
 const kOC = (n: number) => `ocpend:${n}`;
+/** Quién creó cada OC desde la app; sin vencimiento (Defontana no entrega ese dato). */
+const kGestor = (n: number) => `occreador:${n}`;
 const VIGENCIA_SEGUNDOS = 30 * 24 * 3600;
 
 export async function registrarOCPendiente(p: Omit<OCPendiente, "ts">): Promise<void> {
   try {
     await db().set(kOC(p.numero), { ...p, ts: Date.now() }, { ex: VIGENCIA_SEGUNDOS });
     await db().sadd(INDICE, String(p.numero));
+    await db().set(kGestor(p.numero), p.enviadoPor);
   } catch (err) {
     console.error("No se pudo registrar la OC pendiente:", err instanceof Error ? err.message : err);
   }
@@ -112,8 +116,10 @@ export type OCPorAprobar = {
   proveedor: string;
   centro: string;
   fecha: string;
-  /** Cuenta que la creó desde la app; vacío si se creó directo en Defontana. */
+  /** Gestor: cuenta que la creó desde la app; vacío si no hay registro. */
   creadaPor: string;
+  /** Quien hizo el pedido (columna «Solicitante» de la planilla). */
+  solicitante: string;
   ts: number;
 };
 
@@ -125,13 +131,19 @@ export type OCPorAprobar = {
 export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
   const [ingresadas, registro] = await Promise.all([ocsIngresadas(90), listarOCPendientes()]);
   const reg = new Map(registro.map((p) => [p.numero, p]));
-  return ingresadas
+  const filas = await readRange(articulosSheetId(), "Pedidos!A2:C").catch(() => []);
+  const solicitanteDe = new Map(
+    filas.map((f) => [String(f[0] ?? "").trim(), String(f[2] ?? "").trim()])
+  );
+  const lista = ingresadas
     .map((o): OCPorAprobar => {
       const p = reg.get(o.numero);
+      const folio = p?.folio || /\b([A-Z]{3}-\d+)\b/.exec(o.comentario.toUpperCase())?.[1] || "";
       return {
         numero: o.numero,
         area: p?.area || areaDeCentro(o.centro),
-        folio: p?.folio || /\b([A-Z]{3}-\d+)\b/.exec(o.comentario.toUpperCase())?.[1] || "",
+        folio,
+        solicitante: solicitanteDe.get(folio) ?? "",
         proveedor: o.proveedor,
         centro: o.centro,
         fecha: o.fecha,
@@ -140,4 +152,10 @@ export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
       };
     })
     .filter((o) => areas.includes(o.area.trim().toLowerCase()));
+  await Promise.all(
+    lista.map(async (o) => {
+      if (!o.creadaPor) o.creadaPor = (await db().get<string>(kGestor(o.numero)).catch(() => null)) ?? "";
+    })
+  );
+  return lista;
 }

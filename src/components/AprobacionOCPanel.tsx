@@ -7,6 +7,7 @@ type OCPendiente = {
   folio: string;
   area: string;
   creadaPor: string;
+  solicitante: string;
   ts: number;
   proveedor: string;
   centro: string;
@@ -174,8 +175,9 @@ export default function AprobacionOCPanel() {
               </h2>
               <p className="text-xs text-muted-foreground">
                 {oc.folio ? (<>Pedido <b>{oc.folio}</b> · </>) : null}
+                {oc.solicitante ? (<>Pidió <b>{oc.solicitante}</b> · </>) : null}
+                {oc.creadaPor ? (<>Gestor OC <b>{oc.creadaPor.replace("@nebchile.cl", "")}</b> · </>) : null}
                 {oc.area} · {oc.centro || "sin centro"} · emitida {oc.fecha}
-                {oc.creadaPor ? ` · creada por ${oc.creadaPor}` : ""}
               </p>
             </div>
             <div className="flex items-start gap-3">
