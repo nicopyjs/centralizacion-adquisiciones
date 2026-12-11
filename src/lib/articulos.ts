@@ -1,4 +1,12 @@
-import { appendRows, articulosSheetId, getFirstSheetTitle, readRange } from "./google-sheets";
+import { categoriasArticulo, productosActivos } from "./defontana";
+import {
+  appendRows,
+  articulosSheetId,
+  asegurarFilas,
+  getFirstSheetTitle,
+  readRange,
+  writeRange,
+} from "./google-sheets";
 
 export type Articulo = {
   codigo: string;
@@ -108,4 +116,66 @@ export async function getCategoriasConArticulos(): Promise<
   return [...mapa.values()].sort((a, b) =>
     a.categoria.localeCompare(b.categoria, "es")
   );
+}
+
+const HOJA_CATALOGO = "Articulos";
+
+const ENCABEZADOS = [
+  "Código", "Nombre", "Categoría ID", "Categoría", "Código Externo",
+  "Código Interno", "Activo", "Tipo", "Unidad", "Moneda", "Precio Venta",
+  "Stock Total", "Usa Lotes", "Usa Series", "Disponible Venta",
+  "Fecha Creación", "Descripción Detallada", "Comentario",
+];
+
+/**
+ * Rehace la hoja del catálogo con lo que hay en Defontana, con las mismas
+ * columnas que escribe el Apps Script diario. Devuelve cuántos artículos quedaron.
+ */
+export async function actualizarCatalogo(): Promise<{ total: number; nuevos: number }> {
+  const [productos, categorias] = await Promise.all([productosActivos(), categoriasArticulo()]);
+  const nombreCategoria = new Map(categorias.map((c) => [c.id, c.nombre]));
+
+  const id = articulosSheetId();
+  const anteriores = await readRange(id, `${HOJA_CATALOGO}!A:R`);
+  const codigosAntes = new Set(anteriores.slice(1).map((f) => norm(f[COL.codigo])));
+  // Una caída brusca huele a respuesta defectuosa: mejor no borrar el catálogo.
+  if (productos.length < (anteriores.length - 1) / 2) {
+    throw new Error(
+      `Defontana entregó solo ${productos.length} artículos y la hoja tiene ${anteriores.length - 1}. No se actualizó.`
+    );
+  }
+
+  const filas: (string | number)[][] = productos.map((p) => [
+    p.code || "",
+    p.name || "",
+    p.categoryID ?? "",
+    nombreCategoria.get(p.categoryID ?? -1) || "(categoría desconocida)",
+    p.externalCode || "",
+    p.internalCode || "",
+    p.active || "",
+    p.type || "",
+    p.unit || "",
+    p.coinID || "",
+    p.sellPrice ?? "",
+    p.stock ?? "",
+    p.usesLotes ? "SI" : "NO",
+    p.usesSeries ? "SI" : "NO",
+    p.availableSale ? "SI" : "NO",
+    p.creationDate || "",
+    p.detailedDescription || "",
+    p.comment || "",
+  ]);
+  const tabla = [ENCABEZADOS, ...filas];
+  // Las filas que sobran de antes se sobrescriben en blanco, en la misma escritura.
+  while (tabla.length < anteriores.length) tabla.push(ENCABEZADOS.map(() => ""));
+
+  await asegurarFilas(id, HOJA_CATALOGO, tabla.length);
+  await writeRange(id, `${HOJA_CATALOGO}!A1:R${tabla.length}`, tabla, "RAW");
+  const ahora = new Date().toLocaleString("sv-SE", { timeZone: "America/Santiago" });
+  await writeRange(id, `${HOJA_CATALOGO}!T1:U1`, [["Última actualización:", ahora]]);
+
+  return {
+    total: filas.length,
+    nuevos: productos.filter((p) => !codigosAntes.has((p.code ?? "").trim())).length,
+  };
 }
