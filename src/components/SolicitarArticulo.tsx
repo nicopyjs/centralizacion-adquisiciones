@@ -22,6 +22,7 @@ export default function SolicitarArticulo({
   const [mias, setMias] = useState<SolicitudArticulo[] | null>(null);
   const [nombre, setNombre] = useState("");
   const [unidad, setUnidad] = useState("UN");
+  const [unidades, setUnidades] = useState<string[]>(["UN"]);
   const [detalle, setDetalle] = useState("");
   const [archivo, setArchivo] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -39,6 +40,15 @@ export default function SolicitarArticulo({
     if (!nodo) return;
     nodo.querySelector("input")?.focus();
     void cargar();
+    // Las unidades que ya usan los artículos del catálogo.
+    fetch("/api/articulos")
+      .then((r) => r.json())
+      .then((d) => {
+        const grupos: { articulos: { unidad: string }[] }[] = d.categorias ?? [];
+        const usadas = grupos.flatMap((g) => g.articulos.map((a) => a.unidad.toUpperCase()));
+        setUnidades([...new Set(["UN", ...usadas])].sort((a, b) => a.localeCompare(b, "es")));
+      })
+      .catch(() => {});
   });
 
   async function enviar() {
@@ -114,13 +124,14 @@ export default function SolicitarArticulo({
             />
           </label>
           <label className="block">
-            <span className={labelClass}>Unidad (UN, MT, KG…)</span>
-            <input
-              className={fieldClass}
-              value={unidad}
-              maxLength={10}
-              onChange={(e) => setUnidad(e.target.value.toUpperCase())}
-            />
+            <span className={labelClass}>Unidad</span>
+            <select className={fieldClass} value={unidad} onChange={(e) => setUnidad(e.target.value)}>
+              {unidades.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="block">
             <span className={labelClass}>Detalle (opcional)</span>
