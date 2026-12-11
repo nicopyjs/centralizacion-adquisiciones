@@ -7,7 +7,7 @@ import {
 } from "@/lib/aprobacion";
 import { AREAS, areaLabel, getSesion, haySesion } from "@/lib/auth";
 import { ETIQUETAS_SHEET, leerEtiquetas } from "@/lib/etiquetas";
-import { getCategoriasConArticulos } from "@/lib/articulos";
+import { getArticulos, getCategoriasConArticulos } from "@/lib/articulos";
 import { CATEGORIAS_MATERIALES_MENORES } from "@/lib/materiales-menores";
 import { agregarMensaje, db, normArea } from "@/lib/chat";
 import { type LineaRecepcion, avisarAlSolicitante, resumenRecepcion } from "@/lib/avisos";
@@ -225,6 +225,26 @@ export async function POST(request: Request) {
   if (items.length === 0) {
     return NextResponse.json(
       { error: "El pedido debe tener al menos un artículo con cantidad válida." },
+      { status: 400 }
+    );
+  }
+
+  // Solo artículos que existen en el catálogo: los nuevos se piden crear primero.
+  let existentes: Set<string>;
+  try {
+    existentes = new Set((await getArticulos()).map((a) => a.codigo));
+  } catch {
+    return NextResponse.json(
+      { error: "No se pudo revisar el catálogo de artículos. Reintenta." },
+      { status: 502 }
+    );
+  }
+  const inexistentes = items.filter((it) => !existentes.has(it.codigo));
+  if (inexistentes.length > 0) {
+    return NextResponse.json(
+      {
+        error: `Estos artículos no existen en el catálogo: ${inexistentes.map((it) => it.nombre || it.codigo).join(", ")}. Pide que los creen antes de enviar el pedido.`,
+      },
       { status: 400 }
     );
   }

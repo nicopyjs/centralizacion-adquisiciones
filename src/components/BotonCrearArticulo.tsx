@@ -32,17 +32,24 @@ export default function BotonCrearArticulo() {
         <span aria-hidden>＋</span>
         Crear artículo
       </button>
-      {abierto && <Dialogo onCerrar={() => setAbierto(false)} />}
+      {abierto && <DialogoCrearArticulo onCerrar={() => setAbierto(false)} />}
     </>
   );
 }
 
-function Dialogo({ onCerrar }: { onCerrar: () => void }) {
+export function DialogoCrearArticulo({
+  onCerrar,
+  solicitud,
+}: {
+  onCerrar: () => void;
+  /** Solicitud que se está atendiendo: precarga los datos y se marca como creada. */
+  solicitud?: { id: string; nombre: string; unidad: string };
+}) {
   const [listas, setListas] = useState<Listas | null>(null);
   const [catalogo, setCatalogo] = useState<ArticuloCatalogo[]>([]);
-  const [nombre, setNombre] = useState("");
+  const [nombre, setNombre] = useState(solicitud?.nombre ?? "");
   const [catId, setCatId] = useState("");
-  const [unidad, setUnidad] = useState("UN");
+  const [unidad, setUnidad] = useState(solicitud?.unidad ?? "UN");
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creado, setCreado] = useState<{ codigo: string; nombre: string } | null>(null);
@@ -71,7 +78,10 @@ function Dialogo({ onCerrar }: { onCerrar: () => void }) {
       .then((r) => r.json())
       .then((d) => {
         if (!d.categorias) throw new Error(d.error);
-        setListas({ categorias: d.categorias, unidades: d.unidades ?? [], ambiente: d.ambiente });
+        const unidades: Listas["unidades"] = d.unidades ?? [];
+        // La unidad que escribió el solicitante puede no existir en Defontana.
+        setUnidad((u) => (unidades.some((x) => x.codigo === u) ? u : "UN"));
+        setListas({ categorias: d.categorias, unidades, ambiente: d.ambiente });
       })
       .catch(() => setError("No se pudieron cargar las categorías de Defontana."));
     fetch("/api/articulos")
@@ -113,7 +123,7 @@ function Dialogo({ onCerrar }: { onCerrar: () => void }) {
       const res = await fetch("/api/articulos/crear", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nombre, categoriaId: Number(catId), unidad }),
+        body: JSON.stringify({ nombre, categoriaId: Number(catId), unidad, solicitudId: solicitud?.id }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudo crear el artículo.");

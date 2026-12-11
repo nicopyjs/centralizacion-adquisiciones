@@ -10,6 +10,12 @@ import {
   crearArticulo,
   unidadesArticulo,
 } from "@/lib/defontana";
+import { getGoogleEmail } from "@/lib/google-oauth";
+import {
+  avisarSolicitudResuelta,
+  guardarSolicitud,
+  leerSolicitud,
+} from "@/lib/solicitudes-articulo";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const normalizar = (s: string) =>
@@ -33,11 +39,11 @@ export async function GET(request: Request) {
 
 /**
  * Crea un artículo en Defontana sin pasar por un pedido.
- * Body: { nombre, categoriaId, unidad }.
+ * Body: { nombre, categoriaId, unidad, solicitudId? }.
  */
 export async function POST(request: Request) {
   if (!(await haySesion())) return error("No autorizado.", 401);
-  let body: { nombre?: unknown; categoriaId?: unknown; unidad?: unknown };
+  let body: { nombre?: unknown; categoriaId?: unknown; unidad?: unknown; solicitudId?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -77,6 +83,21 @@ export async function POST(request: Request) {
         revalidatePath("/api/articulos");
       } catch {
         // el artículo ya existe en Defontana: lo trae la próxima actualización
+      }
+    }
+    // Si atiende una solicitud, se marca y se le avisa a quien la pidió.
+    const solicitudId = str(body.solicitudId);
+    if (solicitudId) {
+      try {
+        const s = await leerSolicitud(solicitudId);
+        if (s && s.estado === "pendiente") {
+          const creada = { ...s, estado: "creado" as const, nombre, codigo };
+          await guardarSolicitud(creada);
+          const email = await getGoogleEmail();
+          if (email) await avisarSolicitudResuelta(email, creada);
+        }
+      } catch (err) {
+        console.error("No se pudo cerrar la solicitud:", err instanceof Error ? err.message : err);
       }
     }
     return NextResponse.json({ codigo, nombre });

@@ -23,6 +23,7 @@ import {
   type LineaOC,
 } from "@/lib/defontana";
 import BotonCrearArticulo from "@/components/BotonCrearArticulo";
+import SolicitudesArticulo from "@/components/SolicitudesArticulo";
 
 type PedidoItem = {
   fila: number;
@@ -1761,6 +1762,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
             <span aria-hidden>⬇</span>
             <span className="hidden 2xl:inline">Excel</span>
           </button>
+          <SolicitudesArticulo />
           <BotonCrearArticulo />
           <BotonActualizarArticulos />
           <button
