@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SearchCombobox from "./SearchCombobox";
+import SolicitarArticulo from "@/components/SolicitarArticulo";
 import { CLASIFICADORES_1, CLASIFICADORES_2 } from "@/lib/clasificadores";
 
 type Articulo = {
@@ -42,6 +43,26 @@ type LineaPedido = {
 // corresponde a un código real de Defontana, así que Adquisiciones lo ve
 // como señal de que hay que revisar el nombre escrito a mano.
 const CODIGO_MANUAL = "MANUAL";
+const AVISO_A_MANO = "Antes escrito a mano:";
+
+/**
+ * Ya no se piden artículos fuera de catálogo: los de borradores o pedidos
+ * antiguos quedan sin elegir, con su nombre en el comentario.
+ */
+function sinManuales<
+  T extends { codigo: string; nombre: string; unidad: string; categoria: string; manual: boolean; comentario: string },
+>(l: T): T {
+  if (l.codigo !== CODIGO_MANUAL) return l;
+  return {
+    ...l,
+    manual: false,
+    categoria: "",
+    codigo: "",
+    nombre: "",
+    unidad: "",
+    comentario: [`${AVISO_A_MANO} ${l.nombre}.`, l.comentario].filter(Boolean).join(" "),
+  };
+}
 
 // Pedido copiado desde «Pedidos del Área» (ver MisPedidosPanel).
 const CLAVE_REPETIR = "repetirPedido";
@@ -807,6 +828,7 @@ export default function EnviarPedidoForm({
   const [borradores, setBorradores] = useState<Borrador[]>([]);
   const [borradorId, setBorradorId] = useState<string | null>(null);
   const [avisoBorrador, setAvisoBorrador] = useState<string | null>(null);
+  const [pidiendoArticulo, setPidiendoArticulo] = useState(false);
 
   const areaActual = useMemo(
     () => AREAS.find((a) => a.email === areaDestino) ?? AREAS[0],
@@ -901,9 +923,9 @@ export default function EnviarPedidoForm({
         nombre: it.nombre,
         unidad: it.unidad,
         cantidad: it.cantidad,
-        manual: it.codigo === CODIGO_MANUAL,
+        manual: false,
         comentario: it.comentarioArticulo ?? "",
-      }))
+      })).map(sinManuales)
     );
     setCopiadoDe(pedido.pedidoId);
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -1016,34 +1038,37 @@ export default function EnviarPedidoForm({
     );
   }
 
-  // Artículos que no están en el catálogo de Defontana: se escriben a mano
-  // (nombre y unidad libres) en vez de elegirse del combobox.
-  function activarArticuloManual(id: string) {
-    setLineas((prev) =>
-      prev.map((l) =>
-        l.id === id
-          ? { ...l, manual: true, codigo: CODIGO_MANUAL, nombre: "", unidad: "UN" }
-          : l
-      )
-    );
-  }
-
-  function desactivarArticuloManual(id: string) {
-    setLineas((prev) =>
-      prev.map((l) =>
-        l.id === id
-          ? { ...l, manual: false, codigo: "", nombre: "", unidad: "" }
-          : l
-      )
-    );
-  }
-
-  function cambiarNombreManual(id: string, nombre: string) {
-    setLineas((prev) => prev.map((l) => (l.id === id ? { ...l, nombre } : l)));
-  }
-
-  function cambiarUnidadManual(id: string, unidad: string) {
-    setLineas((prev) => prev.map((l) => (l.id === id ? { ...l, unidad } : l)));
+  // Recarga el catálogo y pone en el pedido un artículo recién creado.
+  async function agregarArticuloCreado(codigo: string): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/articulos?t=${Date.now()}`, { cache: "no-store" });
+      const d = await res.json();
+      if (!res.ok) return false;
+      const permitidasNorm = categoriasPermitidas?.map(normalizarCategoria);
+      const todas: CategoriaConArticulos[] = d.categorias ?? [];
+      const filtradas = permitidasNorm
+        ? todas.filter((c) => permitidasNorm.includes(normalizarCategoria(c.categoria)))
+        : todas;
+      const art = filtradas.flatMap((c) => c.articulos).find((a) => a.codigo === codigo);
+      if (!art) return false;
+      setCategorias(filtradas);
+      setLineas((prev) => [
+        ...prev.filter((l) => l.codigo || l.comentario),
+        {
+          id: nuevaLineaId(),
+          categoria: art.categoria,
+          codigo: art.codigo,
+          nombre: art.nombre,
+          unidad: art.unidad,
+          cantidad: 1,
+          manual: false,
+          comentario: "",
+        },
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function cambiarComentarioLinea(id: string, comentario: string) {
@@ -1067,10 +1092,7 @@ export default function EnviarPedidoForm({
   const lineasCompletas = useMemo(
     () =>
       lineas.filter(
-        (l) =>
-          l.codigo &&
-          l.cantidad > 0 &&
-          (!l.manual || l.nombre.trim().length > 0)
+        (l) => l.codigo && l.cantidad > 0
       ),
     [lineas]
   );
@@ -1512,7 +1534,7 @@ export default function EnviarPedidoForm({
     setFechaEntrega(
       d.fechaEntrega && d.fechaEntrega >= minimo ? d.fechaEntrega : fechaEntregaPorDefecto()
     );
-    setLineas(d.lineas.map((l) => ({ ...l, id: nuevaLineaId() })));
+    setLineas(d.lineas.map((l) => sinManuales({ ...l, id: nuevaLineaId() })));
     setBorradorId(b.id);
     setCopiadoDe(null);
     setRegistro(null);
@@ -2254,68 +2276,47 @@ export default function EnviarPedidoForm({
 
                       <div className="mb-3 md:mb-0">
                         <span className={miniLabel}>Artículo</span>
-                        {l.manual ? (
-                          <div className="flex gap-1.5">
-                            <input
-                              type="text"
-                              value={l.nombre}
-                              onChange={(e) =>
-                                cambiarNombreManual(l.id, e.target.value)
-                              }
-                              placeholder="Nombre del artículo…"
-                              className={`${manualFieldClass} min-w-0 flex-1`}
-                              aria-label="Nombre del artículo (fuera de catálogo)"
-                            />
-                            <input
-                              type="text"
-                              value={l.unidad}
-                              onChange={(e) =>
-                                cambiarUnidadManual(l.id, e.target.value)
-                              }
-                              placeholder="UN"
-                              className={`${manualFieldClass} w-16 shrink-0 text-center`}
-                              aria-label="Unidad de medida"
-                              maxLength={10}
-                            />
-                          </div>
-                        ) : (
-                          <SearchCombobox
-                            ariaLabel="Artículo"
-                            placeholder={
-                              l.categoria
-                                ? "Buscar artículo (en esta categoría o escribe para buscar en todos)…"
-                                : "Buscar en todos los artículos…"
-                            }
-                            clearable
-                            options={artsLinea.map((a) => ({
-                              value: a.codigo,
-                              label: `${a.nombre} — ${a.codigo}`,
-                            }))}
-                            searchOptions={todosLosArticulos.map((a) => ({
-                              value: a.codigo,
-                              label: `${a.nombre} — ${a.codigo}`,
-                            }))}
-                            value={l.codigo}
-                            onChange={(codigo) =>
-                              cambiarArticuloLinea(l.id, codigo)
-                            }
-                            autoFocus={l.id === lineaNuevaId}
-                            invalid={errores && !l.codigo}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            l.manual
-                              ? desactivarArticuloManual(l.id)
-                              : activarArticuloManual(l.id)
+                        <SearchCombobox
+                          ariaLabel="Artículo"
+                          placeholder={
+                            l.categoria
+                              ? "Buscar artículo (en esta categoría o escribe para buscar en todos)…"
+                              : "Buscar en todos los artículos…"
                           }
-                          className="mt-1 text-xs font-semibold text-accent hover:underline"
-                        >
-                          {l.manual
-                            ? "Volver a buscar en el catálogo"
-                            : "¿No está en la lista? Escribirlo a mano"}
-                        </button>
+                          clearable
+                          options={artsLinea.map((a) => ({
+                            value: a.codigo,
+                            label: `${a.nombre} — ${a.codigo}`,
+                          }))}
+                          searchOptions={todosLosArticulos.map((a) => ({
+                            value: a.codigo,
+                            label: `${a.nombre} — ${a.codigo}`,
+                          }))}
+                          value={l.codigo}
+                          onChange={(codigo) =>
+                            cambiarArticuloLinea(l.id, codigo)
+                          }
+                          autoFocus={l.id === lineaNuevaId}
+                          invalid={errores && !l.codigo}
+                        />
+                        {!l.codigo && l.comentario.startsWith(AVISO_A_MANO) && (
+                          <p className="mt-1 text-xs font-semibold text-warning">
+                            Este artículo no está en el catálogo: elígelo o pide que lo creen. Sin elegir no se envía.
+                          </p>
+                        )}
+                        {googleEmail ? (
+                          <button
+                            type="button"
+                            onClick={() => setPidiendoArticulo(true)}
+                            className="mt-1 text-xs font-semibold text-accent hover:underline"
+                          >
+                            ¿No está en la lista? Pide que lo creen
+                          </button>
+                        ) : (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            ¿No está en la lista? Pídele a tu supervisor que solicite crearlo.
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -2407,6 +2408,12 @@ export default function EnviarPedidoForm({
                 <IconPlus />
                 Agregar artículo
               </button>
+              {pidiendoArticulo && (
+                <SolicitarArticulo
+                  onCerrar={() => setPidiendoArticulo(false)}
+                  onAgregar={agregarArticuloCreado}
+                />
+              )}
             </>
           )}
         </SectionCard>
