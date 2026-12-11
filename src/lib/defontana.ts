@@ -2102,3 +2102,55 @@ export async function leerClasificadoresInventario(
     clasificador2: (s.analysis?.clasifier2 ?? "").trim(),
   };
 }
+
+export type ProductoDefontana = {
+  code?: string;
+  name?: string;
+  categoryID?: number | null;
+  externalCode?: string | null;
+  internalCode?: string | null;
+  active?: string | null;
+  type?: string | null;
+  unit?: string | null;
+  coinID?: string | null;
+  sellPrice?: number | null;
+  stock?: number | null;
+  usesLotes?: boolean;
+  usesSeries?: boolean;
+  availableSale?: boolean;
+  creationDate?: string | null;
+  detailedDescription?: string | null;
+  comment?: string | null;
+};
+
+/**
+ * Todos los artículos activos del maestro (Sale/GetProducts; las páginas parten
+ * en 1). Falla si llegan menos de los que Defontana dice tener.
+ */
+export async function productosActivos(): Promise<ProductoDefontana[]> {
+  const pagina = async (n: number) => {
+    const r = await llamar<{
+      success: boolean;
+      message?: string | null;
+      totalItems?: number;
+      productList?: ProductoDefontana[] | null;
+    }>(`/api/Sale/GetProducts?status=1&itemsPerPage=100&pageNumber=${n}`);
+    if (!r.success) throw new Error(r.message || "No se pudieron leer los artículos.");
+    return r;
+  };
+  const primera = await pagina(1);
+  const total = primera.totalItems ?? 0;
+  const productos = [...(primera.productList ?? [])];
+  const paginas = Math.ceil(total / 100);
+  // De a 6 en paralelo para no saturar la API.
+  for (let desde = 2; desde <= paginas; desde += 6) {
+    const lote = Array.from({ length: Math.min(6, paginas - desde + 1) }, (_, i) => pagina(desde + i));
+    for (const r of await Promise.all(lote)) productos.push(...(r.productList ?? []));
+  }
+  if (total === 0 || productos.length < total) {
+    throw new Error(
+      `Defontana entregó ${productos.length} de ${total} artículos. No se actualizó el catálogo; reintenta.`
+    );
+  }
+  return productos;
+}

@@ -122,13 +122,15 @@ export async function readRange(
 export async function writeRange(
   spreadsheetId: string,
   rangeA1: string,
-  rows: (string | number)[][]
+  rows: (string | number)[][],
+  /** RAW guarda el texto tal cual (nada se interpreta como fórmula, número o fecha). */
+  modo: "USER_ENTERED" | "RAW" = "USER_ENTERED"
 ): Promise<void> {
   const headers = await authHeaders();
   const res = await fetch(
     `${API}/${spreadsheetId}/values/${encodeURIComponent(
       rangeA1
-    )}?valueInputOption=USER_ENTERED`,
+    )}?valueInputOption=${modo}`,
     {
       method: "PUT",
       headers: { ...headers, "Content-Type": "application/json" },
@@ -299,5 +301,48 @@ export async function asegurarColumnas(
     throw new Error(
       `Error al ampliar las columnas de "${sheetTitle}" (${up.status}): ${await up.text()}`
     );
+  }
+}
+
+/** Agrega filas vacías a la grilla de una pestaña hasta tener al menos `filas`. */
+export async function asegurarFilas(
+  spreadsheetId: string,
+  sheetTitle: string,
+  filas: number
+): Promise<void> {
+  const headers = await authHeaders();
+  const res = await fetch(
+    `${API}/${spreadsheetId}?fields=sheets.properties(sheetId,title,gridProperties.rowCount)`,
+    { headers, cache: "no-store" }
+  );
+  if (!res.ok) {
+    throw new Error(`Error al leer la grilla del spreadsheet (${res.status}): ${await res.text()}`);
+  }
+  const meta = (await res.json()) as {
+    sheets: {
+      properties: { sheetId: number; title: string; gridProperties?: { rowCount?: number } };
+    }[];
+  };
+  const sheet = meta.sheets.find((s) => s.properties.title === sheetTitle);
+  if (!sheet) throw new Error(`No existe la pestaña "${sheetTitle}".`);
+  const actuales = sheet.properties.gridProperties?.rowCount ?? 0;
+  if (actuales >= filas) return;
+  const up = await fetch(`${API}/${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requests: [
+        {
+          appendDimension: {
+            sheetId: sheet.properties.sheetId,
+            dimension: "ROWS",
+            length: filas - actuales,
+          },
+        },
+      ],
+    }),
+  });
+  if (!up.ok) {
+    throw new Error(`Error al ampliar las filas de "${sheetTitle}" (${up.status}): ${await up.text()}`);
   }
 }

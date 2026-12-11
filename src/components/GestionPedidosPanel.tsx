@@ -1760,6 +1760,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
             <span aria-hidden>⬇</span>
             <span className="hidden 2xl:inline">Excel</span>
           </button>
+          <BotonActualizarArticulos />
           <button
             type="button"
             onClick={() => cargarPedidos()}
@@ -4578,6 +4579,60 @@ function DialogoQueHacer({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Trae el maestro de artículos desde Defontana a la hoja del catálogo. */
+function BotonActualizarArticulos() {
+  const [cargando, setCargando] = useState(false);
+  const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
+
+  async function actualizar() {
+    setCargando(true);
+    setAviso(null);
+    try {
+      const res = await fetch("/api/articulos/actualizar", { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudieron actualizar los artículos.");
+      setAviso({
+        ok: true,
+        texto: `Catálogo actualizado: ${d.total.toLocaleString("es-CL")} artículos (${d.nuevos} nuevos).`,
+      });
+    } catch (e) {
+      setAviso({ ok: false, texto: e instanceof Error ? e.message : "No se pudo conectar. Reintenta." });
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={actualizar}
+        disabled={cargando}
+        title="Traer los artículos nuevos o modificados desde Defontana"
+        className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted disabled:opacity-60"
+      >
+        <span className={cargando ? "animate-spin" : ""}>
+          <IconRefresh />
+        </span>
+        {cargando ? "Trayendo artículos…" : "Actualizar artículos"}
+      </button>
+      {aviso && (
+        <div
+          role={aviso.ok ? "status" : "alert"}
+          className={`absolute right-0 top-11 z-30 flex w-72 items-start gap-2 rounded-lg border bg-card px-3 py-2 text-xs font-semibold shadow-lg ${
+            aviso.ok ? "border-success text-success" : "border-destructive text-destructive"
+          }`}
+        >
+          <span className="flex-1">{aviso.texto}</span>
+          <button type="button" onClick={() => setAviso(null)} aria-label="Cerrar aviso">
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }
