@@ -4620,6 +4620,20 @@ function DialogoDetalleOC({
   const fecha = (f: string) => (f ? f.split("-").reverse().join("/") : "—");
   const totalRecibido = datos?.lineas.reduce((a, l) => a + l.recibida, 0) ?? 0;
   const totalPedido = datos?.lineas.reduce((a, l) => a + l.pedida, 0) ?? 0;
+  // Solo suman los partes de entrada: un consumo interno repetiría el mismo material.
+  const partes = datos?.recepciones.filter((r) => r.tipo === "PE" || r.tipo === "PE_CD") ?? [];
+  const totalPartes = partes.reduce((a, r) => a + (r.monto ?? 0), 0);
+  const partesSinMonto = partes.filter((r) => r.monto === null).length;
+  // Las notas de crédito restan; si a un documento le falta el desglose, no hay total.
+  const sumaDocs = (campo: "neto" | "iva" | "total") =>
+    (datos?.documentos ?? []).reduce<number | null>((a, d) => {
+      const v = d[campo];
+      if (a === null || v === null) return null;
+      return a + (/^NC|nota de cr/i.test(d.tipo) ? -Math.abs(v) : v);
+    }, 0);
+  const netoDocs = sumaDocs("neto");
+  const ivaDocs = sumaDocs("iva");
+  const totalDocs = sumaDocs("total");
 
   return (
     <div
@@ -4758,28 +4772,62 @@ function DialogoDetalleOC({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {datos.lineas.map((l) => (
-                      <tr key={l.linea}>
-                        <td className="px-3 py-2">
-                          <span className="font-semibold">{l.descripcion || l.codigo}</span>
-                          <span className="block text-[11px] text-muted-foreground">{l.codigo}</span>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{l.pedida}</td>
-                        <td
-                          className={`px-3 py-2 text-right font-bold tabular-nums ${
-                            l.recibida >= l.pedida
-                              ? "text-success"
-                              : l.recibida > 0
-                                ? "text-warning"
-                                : "text-muted-foreground"
-                          }`}
+                    {datos.lineas.map((l) => {
+                      const falta = l.pedida - l.recibida;
+                      const estado = falta <= 0 ? "completo" : l.recibida > 0 ? "parcial" : "nada";
+                      return (
+                        <tr
+                          key={l.linea}
+                          className={
+                            estado === "nada"
+                              ? "bg-destructive/10"
+                              : estado === "parcial"
+                                ? "bg-warning-surface"
+                                : undefined
+                          }
                         >
-                          {l.recibida}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{l.precio ? clp(l.precio) : "—"}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{l.monto ? clp(l.monto) : "—"}</td>
-                      </tr>
-                    ))}
+                          <td
+                            className={`border-l-4 px-3 py-2 ${
+                              estado === "nada"
+                                ? "border-l-destructive"
+                                : estado === "parcial"
+                                  ? "border-l-warning"
+                                  : "border-l-transparent"
+                            }`}
+                          >
+                            <span className="font-semibold">{l.descripcion || l.codigo}</span>
+                            <span className="block text-[11px] text-muted-foreground">{l.codigo}</span>
+                            {estado !== "completo" && (
+                              <span
+                                className={`mt-1 inline-block rounded-full border bg-card px-2 py-0.5 text-[11px] font-bold ${
+                                  estado === "nada"
+                                    ? "border-destructive text-destructive"
+                                    : "border-warning text-warning"
+                                }`}
+                              >
+                                {estado === "nada"
+                                  ? "⚠ No ha llegado"
+                                  : `⚠ Parcial · faltan ${falta.toLocaleString("es-CL")}`}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{l.pedida}</td>
+                          <td
+                            className={`px-3 py-2 text-right font-bold tabular-nums ${
+                              estado === "completo"
+                                ? "text-success"
+                                : estado === "parcial"
+                                  ? "text-warning"
+                                  : "text-destructive"
+                            }`}
+                          >
+                            {l.recibida}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{l.precio ? clp(l.precio) : "—"}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{l.monto ? clp(l.monto) : "—"}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -4840,6 +4888,21 @@ function DialogoDetalleOC({
                         </tr>
                       ))}
                     </tbody>
+                    {partes.length > 0 && (
+                      <tfoot className="border-t-2 border-border bg-muted/60 font-bold">
+                        <tr>
+                          <td colSpan={6} className="px-3 py-2 text-right">
+                            Total partes de entrada ({partes.length})
+                            {partesSinMonto > 0 && (
+                              <span className="ml-1 text-warning">
+                                · incompleto: {partesSinMonto} sin monto
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{clp(totalPartes)}</td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}
@@ -4902,6 +4965,26 @@ function DialogoDetalleOC({
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot className="border-t-2 border-border bg-muted/60 font-bold">
+                      <tr>
+                        <td colSpan={4} className="px-3 py-2 text-right">
+                          Total ({datos.documentos.length}{" "}
+                          {datos.documentos.length === 1 ? "documento" : "documentos"}
+                          {datos.documentos.some((d) => /^NC|nota de cr/i.test(d.tipo)) &&
+                            ", notas de crédito restadas"}
+                          )
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {netoDocs !== null ? clp(netoDocs) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {ivaDocs !== null ? clp(ivaDocs) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {totalDocs !== null ? clp(totalDocs) : "—"}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               )}
