@@ -6,6 +6,7 @@ import {
   ambienteDefontana,
   categoriaCreable,
   categoriasArticulo,
+  codigoProbable,
   crearArticulo,
   unidadesArticulo,
 } from "@/lib/defontana";
@@ -16,6 +17,18 @@ const normalizar = (s: string) =>
 
 function error(mensaje: string, status = 400) {
   return NextResponse.json({ error: mensaje }, { status });
+}
+
+/** GET ?categoriaId=n: código que debería tocarle a un artículo de esa categoría. */
+export async function GET(request: Request) {
+  if (!(await haySesion())) return error("No autorizado.", 401);
+  const categoriaId = Number(new URL(request.url).searchParams.get("categoriaId"));
+  try {
+    const usados = new Set((await getArticulos()).map((a) => a.codigo));
+    return NextResponse.json({ codigo: codigoProbable(categoriaId, usados) });
+  } catch (err) {
+    return error(err instanceof Error ? err.message : "Error desconocido", 502);
+  }
 }
 
 /**
@@ -49,7 +62,8 @@ export async function POST(request: Request) {
     const igual = catalogo.find((a) => normalizar(a.nombre) === normalizar(nombre));
     if (igual) return error(`Ya existe un artículo con ese nombre: ${igual.codigo}.`, 409);
 
-    const codigo = await crearArticulo({ nombre, unidad, categoriaId });
+    const usados = new Set(catalogo.map((a) => a.codigo));
+    const codigo = await crearArticulo({ nombre, unidad, categoriaId, usados });
     // La hoja del catálogo es la real: un artículo de pruebas no se anota en ella.
     if (ambienteDefontana() === "produccion") {
       try {
