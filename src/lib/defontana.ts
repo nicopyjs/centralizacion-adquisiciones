@@ -1747,6 +1747,20 @@ export function categoriaCreable(categoriaId: number): boolean {
   return Number.isInteger(categoriaId) && categoriaId > 0 && categoriaId in CODIGO_POR_CATEGORIA;
 }
 
+const armarCodigo = (prefijo: string, n: number) => `${prefijo}${String(n).padStart(4, "0")}`;
+
+/**
+ * Código que debería tocarle al próximo artículo de la categoría: el primero
+ * libre según los códigos conocidos. El definitivo lo confirma Defontana al crear.
+ */
+export function codigoProbable(categoriaId: number, usados: Set<string>): string | null {
+  if (!categoriaCreable(categoriaId)) return null;
+  const [prefijo, ultimo] = CODIGO_POR_CATEGORIA[categoriaId];
+  let n = ultimo + 1;
+  while (usados.has(armarCodigo(prefijo, n))) n++;
+  return armarCodigo(prefijo, n);
+}
+
 /**
  * Crea un artículo en Defontana (Sale/SaveProduct, probado en `replapi` el
  * 2026-11-24) con el siguiente código libre de su categoría. Devuelve el código.
@@ -1758,6 +1772,8 @@ export async function crearArticulo(input: {
   categoriaId: number;
   /** Precio de compra neto (solo informativo en el maestro). */
   precio?: number;
+  /** Códigos que ya se sabe que existen: se saltan sin preguntar a Defontana. */
+  usados?: Set<string>;
 }): Promise<string> {
   // Sin categoría válida el artículo no se crea (regla de Adquisiciones).
   const base = categoriaCreable(input.categoriaId)
@@ -1769,8 +1785,10 @@ export async function crearArticulo(input: {
     );
   }
   const [prefijo, ultimo] = base;
-  for (let n = ultimo + 1; n <= ultimo + 40; n++) {
-    const codigo = `${prefijo}${String(n).padStart(4, "0")}`;
+  for (let n = ultimo + 1, intentos = 0; intentos < 40; n++) {
+    const codigo = armarCodigo(prefijo, n);
+    if (input.usados?.has(codigo)) continue;
+    intentos++;
     const r = await llamar<{
       success: boolean;
       message?: string | null;

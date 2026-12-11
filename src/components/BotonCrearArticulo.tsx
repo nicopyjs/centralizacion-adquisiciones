@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type ArticuloCatalogo = { codigo: string; nombre: string; categoria: string };
 type Listas = {
@@ -47,6 +47,21 @@ function Dialogo({ onCerrar }: { onCerrar: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [creado, setCreado] = useState<{ codigo: string; nombre: string } | null>(null);
   const [cargado, setCargado] = useState(false);
+  const [previa, setPrevia] = useState<{ catId: string; codigo: string | null } | null>(null);
+  const [copiado, setCopiado] = useState<string | null>(null);
+
+  // Se vuelve a pedir al crear uno, porque el siguiente código cambia.
+  useEffect(() => {
+    if (!catId) return;
+    let vigente = true;
+    fetch(`/api/articulos/crear?categoriaId=${catId}`)
+      .then((r) => r.json())
+      .then((d) => vigente && setPrevia({ catId, codigo: d.codigo ?? null }))
+      .catch(() => vigente && setPrevia({ catId, codigo: null }));
+    return () => {
+      vigente = false;
+    };
+  }, [catId, creado]);
 
   // Se carga una sola vez, al montarse el diálogo (ref estable).
   const [montar] = useState(() => (nodo: HTMLDivElement | null) => {
@@ -150,9 +165,28 @@ function Dialogo({ onCerrar }: { onCerrar: () => void }) {
           </p>
         )}
         {creado && (
-          <p role="status" className="mt-2 rounded-lg border border-success px-3 py-2 text-sm font-semibold text-success">
-            ✓ Creado {creado.codigo} · {creado.nombre}
-          </p>
+          <div
+            role="status"
+            className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-success px-3 py-2 text-success"
+          >
+            <p className="text-sm font-semibold">
+              ✓ Artículo creado
+              <span className="block text-2xl font-extrabold tabular-nums">{creado.codigo}</span>
+              <span className="block text-xs">{creado.nombre}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard
+                  .writeText(creado.codigo)
+                  .then(() => setCopiado(creado.codigo))
+                  .catch(() => {});
+              }}
+              className="shrink-0 rounded-lg border border-success px-3 py-1.5 text-xs font-bold"
+            >
+              {copiado === creado.codigo ? "Copiado ✓" : "Copiar código"}
+            </button>
+          </div>
         )}
 
         <form onSubmit={crear} className="mt-3 space-y-3">
@@ -224,6 +258,17 @@ function Dialogo({ onCerrar }: { onCerrar: () => void }) {
               ))}
             </select>
           </label>
+          {catId && (
+            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
+              <span className={labelClass}>Código que le tocará</span>
+              <span className="text-lg font-extrabold tabular-nums text-primary">
+                {previa?.catId !== catId ? "Calculando…" : (previa.codigo ?? "No disponible")}
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                Se confirma al crear: si Defontana ya lo tiene ocupado, toma el siguiente.
+              </span>
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-sm font-semibold text-destructive">
               {error}
