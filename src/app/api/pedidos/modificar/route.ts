@@ -2,6 +2,8 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { agregarArticuloAlCatalogo } from "@/lib/articulos";
 import { haySesion } from "@/lib/auth";
+import { getGoogleEmail } from "@/lib/google-oauth";
+import { cerrarSolicitudDeLinea } from "@/lib/solicitudes-articulo";
 import { agregarMensaje, renombrarHilo, normArea } from "@/lib/chat";
 import { AREAS } from "@/lib/auth";
 import { renombrarCarpetaPedido } from "@/lib/drive";
@@ -151,6 +153,9 @@ export async function POST(request: Request) {
 
       const antes = `${str(objetivo.r[12])} × ${fmt(Number(objetivo.r[14]) || 0)}`;
       await avisarEnChat(pedidoId, area, `«${antes}» ahora es «${nombre} × ${fmt(cantidad)}».`);
+      if (esManual && cambiaArticulo) {
+        await cerrarSolicitudDeLinea(await getGoogleEmail(), pedidoId, str(objetivo.r[12]), codigo, nombre);
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -200,6 +205,8 @@ export async function POST(request: Request) {
         area,
         `se creó el artículo «${nombre}» (${codigo}, categoría ${categoria.nombre}).`
       );
+      // Si la línea venía de una solicitud de artículo nuevo, se cierra y se avisa.
+      await cerrarSolicitudDeLinea(await getGoogleEmail(), pedidoId, str(objetivo.r[12]), codigo, nombre);
       return NextResponse.json({ ok: true, codigo, categoria: categoria.nombre });
     }
 

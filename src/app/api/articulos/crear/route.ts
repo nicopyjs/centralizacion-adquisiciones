@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { agregarArticuloAlCatalogo, getArticulos } from "@/lib/articulos";
 import { haySesion } from "@/lib/auth";
 import {
+  CODIGO_ARTICULO_MANUAL,
   ambienteDefontana,
   categoriaCreable,
   categoriasArticulo,
@@ -11,6 +12,7 @@ import {
   unidadesArticulo,
 } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
+import { articulosSheetId, batchWriteRanges, readRange } from "@/lib/google-sheets";
 import {
   avisarSolicitudResuelta,
   guardarSolicitud,
@@ -93,6 +95,28 @@ export async function POST(request: Request) {
         if (s && s.estado === "pendiente") {
           const creada = { ...s, estado: "creado" as const, nombre, codigo };
           await guardarSolicitud(creada);
+          // Si la solicitud viene en un pedido como línea «por crear», esa línea toma el código.
+          if (s.pedidoId) {
+            const sheetId = articulosSheetId();
+            const filas = await readRange(sheetId, "Pedidos!A2:O");
+            const norm = (x: string) => normalizar(x);
+            const lineas = filas
+              .map((r, i) => ({ r, fila: i + 2 }))
+              .filter(
+                (x) =>
+                  str(x.r[0]) === s.pedidoId &&
+                  str(x.r[11]) === CODIGO_ARTICULO_MANUAL &&
+                  norm(str(x.r[12])) === norm(s.nombre)
+              );
+            for (const l of lineas) {
+              await batchWriteRanges(sheetId, [
+                {
+                  range: `Pedidos!K${l.fila}:O${l.fila}`,
+                  values: [[categoria.nombre, codigo, nombre, unidad, Number(l.r[14]) || 0]],
+                },
+              ]);
+            }
+          }
           const email = await getGoogleEmail();
           if (email) await avisarSolicitudResuelta(email, creada);
         }

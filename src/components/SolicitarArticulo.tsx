@@ -15,9 +15,15 @@ const labelClass =
 export default function SolicitarArticulo({
   onCerrar,
   onAgregar,
+  onAgregarPorCrear,
+  enPedido = [],
 }: {
   onCerrar: () => void;
   onAgregar: (codigo: string) => Promise<boolean>;
+  /** Pone en el pedido el artículo aún no creado (queda «por crear»). */
+  onAgregarPorCrear: (s: SolicitudArticulo) => void;
+  /** Solicitudes que ya van en este pedido. */
+  enPedido?: string[];
 }) {
   const [mias, setMias] = useState<SolicitudArticulo[] | null>(null);
   const [nombre, setNombre] = useState("");
@@ -111,7 +117,7 @@ export default function SolicitarArticulo({
           </button>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Diego lo crea en Defontana y después lo agregas a tu pedido.
+          Diego lo crea en Defontana. Puedes agregarlo ya a tu pedido como «por crear»: el pedido sale igual y el artículo se completa solo.
         </p>
 
         <div className="mt-3 space-y-3">
@@ -185,12 +191,29 @@ export default function SolicitarArticulo({
                 <li key={s.id} className="flex items-center justify-between gap-2 px-3 py-2">
                   <span>
                     <b className="block">{s.nombre}</b>
-                    {s.estado === "pendiente" && <span className="text-warning">Esperando creación</span>}
+                    {s.estado === "pendiente" && (
+                      <span className="text-warning">
+                        {s.pedidoId ? `Va en el pedido ${s.pedidoId} · esperando creación` : "Esperando creación"}
+                      </span>
+                    )}
                     {s.estado === "creado" && <span className="text-success">Creado: {s.codigo}</span>}
                     {s.estado === "rechazado" && (
                       <span className="text-destructive">Rechazado: {s.motivo}</span>
                     )}
                   </span>
+                  {s.estado === "pendiente" && !s.pedidoId && (
+                    <button
+                      type="button"
+                      disabled={enPedido.includes(s.id)}
+                      onClick={() => {
+                        onAgregarPorCrear(s);
+                        onCerrar();
+                      }}
+                      className="shrink-0 rounded-md bg-accent px-2 py-1 font-bold text-accent-foreground disabled:opacity-50"
+                    >
+                      {enPedido.includes(s.id) ? "Ya está en el pedido" : "Agregar al pedido (por crear)"}
+                    </button>
+                  )}
                   {s.estado === "creado" && s.codigo && (
                     <button
                       type="button"
