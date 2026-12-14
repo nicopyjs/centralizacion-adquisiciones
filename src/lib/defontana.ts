@@ -2364,6 +2364,125 @@ async function documentosPendientesProveedor(rut: string): Promise<DocPendienteP
     .sort((a, b) => a.vence.localeCompare(b.vence));
 }
 
+type LineaCheque = {
+  rut: string;
+  tipo: string;
+  numero: string;
+  /** Haber − debe de la partida (CLP): positivo = se emitió, negativo = se cobró. */
+  neto: number;
+  vence: string;
+};
+
+let memoCheques: { ts: number; datos: Promise<LineaCheque[]> } | null = null;
+
+/**
+ * Partidas de la cuenta «Cheques por pagar» de TODOS los proveedores: cheques emitidos
+ * (comprobantes «Cheque por pagar», haber) y cobrados (comprobantes EGRESO, debe).
+ * Los cheques aún no vencidos no pueden estar cobrados, así que los EGRESO solo se leen
+ * desde el corte (hoy − 30 días): un cheque vencido hace más que eso se da por cobrado.
+ * Se guarda 5 min en memoria porque la lectura es una llamada por comprobante.
+ */
+/** Una repetición si Defontana no responde a la primera (hay llamadas en paralelo). */
+async function conReintento<T>(f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch {
+    await new Promise((r) => setTimeout(r, 800));
+    return f();
+  }
+}
+
+function lineasDeCheques(): Promise<LineaCheque[]> {
+  if (memoCheques && Date.now() - memoCheques.ts < 5 * 60_000) return memoCheques.datos;
+  const datos = (async () => {
+    const dia = (delta: number) => new Date(Date.now() + delta * 864e5).toISOString().slice(0, 10);
+    const lineasDe = async (tipo: string, desde: string) => {
+      type Cab = { voucherType: string; number: number; fiscalYear: number };
+      const cabs: Cab[] = [];
+      for (let p = 0; p < 20; p++) {
+        const r = await conReintento(() => llamar<{ items?: Cab[] }>(
+          `/api/Accounting/GetVoucherList?VoucherType=${encodeURIComponent(tipo)}&FromDate=${desde}&ToDate=${dia(1)}&ItemsPerPage=100&Page=${p}`
+        ));
+        cabs.push(...(r.items ?? []));
+        if ((r.items?.length ?? 0) < 100) break;
+      }
+      const out: LineaCheque[] = [];
+      for (let i = 0; i < cabs.length; i += 8) {
+        const lote = await Promise.all(
+          cabs.slice(i, i + 8).map((c) =>
+            conReintento(() => llamar<{
+              detail?: {
+                accountCode?: string;
+                fileId?: string;
+                debit?: number;
+                credit?: number;
+                documentType?: string;
+                documentNumber?: string | number;
+                documentExpirationDate?: string | null;
+              }[];
+            }>(
+              `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(c.voucherType)}&Number=${c.number}&FiscalYear=${c.fiscalYear}&Isopening=false`
+            ))
+          )
+        );
+        for (const v of lote) {
+          for (const l of v.detail ?? []) {
+            if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR) continue;
+            out.push({
+              rut: l.fileId ?? "",
+              tipo: l.documentType ?? "",
+              numero: String(l.documentNumber ?? "").replace(/\.0$/, ""),
+              neto: (Number(l.credit) || 0) - (Number(l.debit) || 0),
+              vence: (l.documentExpirationDate ?? "").slice(0, 10),
+            });
+          }
+        }
+      }
+      return out;
+    };
+    // Los cheques salen hasta 5 meses antes de su último vencimiento.
+    const [emitidos, egresos] = await Promise.all([
+      lineasDe("Cheque por pagar", dia(-240)),
+      lineasDe("EGRESO", dia(-30)),
+    ]);
+    return [...emitidos, ...egresos];
+  })();
+  memoCheques = { ts: Date.now(), datos };
+  datos.catch(() => {
+    if (memoCheques?.datos === datos) memoCheques = null;
+  });
+  return datos;
+}
+
+/**
+ * Cheques emitidos a un proveedor que aún no se cobran (lo que contabilidad ve en
+ * «Cheques por pagar» por ficha): neto de cobros, con vencimiento desde hoy − 30 días.
+ */
+async function chequesPendientesProveedor(rut: string): Promise<DocPendienteProveedor[]> {
+  const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
+  const corte = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const porCheque = new Map<string, { tipo: string; numero: string; neto: number; vence: string }>();
+  for (const l of await lineasDeCheques()) {
+    if (rn(l.rut) !== rn(rut)) continue;
+    const clave = `${l.tipo}|${l.numero}`;
+    const c = porCheque.get(clave) ?? { tipo: l.tipo, numero: l.numero, neto: 0, vence: "" };
+    c.neto += l.neto;
+    if (l.vence) c.vence = l.vence;
+    porCheque.set(clave, c);
+  }
+  return Array.from(porCheque.values())
+    .filter((c) => c.neto > 0.5 && (!c.vence || c.vence >= corte))
+    .map((c) => ({
+      cuenta: CUENTA_CHEQUES_POR_PAGAR,
+      tipo: c.tipo,
+      numero: c.numero,
+      monto: c.neto,
+      vence: c.vence,
+      esCheque: true,
+    }))
+    .sort((a, b) => a.vence.localeCompare(b.vence));
+}
+
 /**
  * Cuánto de la línea de un proveedor está comprometido: OC vivas sin facturar,
  * facturas pendientes de pago y cheques pendientes (cuenta «Cheques por pagar»).
@@ -2384,12 +2503,22 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
   await Promise.all([
     (async () => {
       try {
-        const docs = await documentosPendientesProveedor(rut);
-        res.documentos = docs;
-        res.facturasPendientes = docs.filter((d) => !d.esCheque).reduce((a, d) => a + d.monto, 0);
-        res.chequesPendientes = docs.filter((d) => d.esCheque).reduce((a, d) => a + d.monto, 0);
+        // Las partidas de la cuenta de cheques que trae este endpoint no sirven (mezclan
+        // cheques de 2025 mal tipificados como FCA): los cheques salen de los comprobantes.
+        const facturas = (await documentosPendientesProveedor(rut)).filter((d) => !d.esCheque);
+        res.facturasPendientes = facturas.reduce((a, d) => a + d.monto, 0);
+        res.documentos = [...facturas, ...res.documentos.filter((d) => d.esCheque)];
       } catch (e) {
-        res.avisos.push(`Facturas y cheques pendientes: ${e instanceof Error ? e.message : "error de Defontana"}`);
+        res.avisos.push(`Facturas pendientes: ${e instanceof Error ? e.message : "error de Defontana"}`);
+      }
+    })(),
+    (async () => {
+      try {
+        const cheques = await chequesPendientesProveedor(rut);
+        res.chequesPendientes = cheques.reduce((a, d) => a + d.monto, 0);
+        res.documentos = [...res.documentos.filter((d) => !d.esCheque), ...cheques];
+      } catch (e) {
+        res.avisos.push(`Cheques por pagar: ${e instanceof Error ? e.message : "error de Defontana"}`);
       }
     })(),
     (async () => {
