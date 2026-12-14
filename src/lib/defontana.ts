@@ -1073,9 +1073,12 @@ export async function comprobanteContable(
 export async function comprobanteDeFactura(
   rutProveedor: string,
   numeroDoc: string,
-  fecha: string
+  fecha: string,
+  tipoDoc = ""
 ): Promise<{ tipo: string; numero: number; anio: number } | null> {
   const dia = fecha.slice(0, 10);
+  // FCA, FCE, NCC…: un proveedor puede repetir el número entre una factura y una nota de crédito.
+  const mismoTipo = (t?: string | null) => !tipoDoc || !t || t.trim().toUpperCase() === tipoDoc.trim().toUpperCase();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
   const limpio = (s: string) => s.replace(/\.0$/, "").trim();
   const rutNorm = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
@@ -1096,6 +1099,7 @@ export async function comprobanteDeFactura(
             providerLegalCode?: string;
             providerId?: string;
             documentNumber?: string | number;
+            documentTypeId?: string;
             voucherTypeId?: string;
             voucherNumber?: number | string;
             fiscalYear?: string | number;
@@ -1116,6 +1120,7 @@ export async function comprobanteDeFactura(
       const m = filas.find(
         (f) =>
           limpio(String(f.documentNumber ?? "")) === limpio(numeroDoc) &&
+          mismoTipo(f.documentTypeId) &&
           (rutNorm(f.providerLegalCode ?? "") === buscado || rutNorm(f.providerId ?? "") === buscado)
       );
       if (m?.voucherTypeId && Number(m.voucherNumber)) {
@@ -1124,7 +1129,7 @@ export async function comprobanteDeFactura(
       if (filas.length === 0 || (pagina + 1) * 100 >= (l.data?.recordsTotal ?? filas.length)) break;
     }
   }
-  return comprobanteDeFacturaPorContabilidad(rutProveedor, numeroDoc, dia);
+  return comprobanteDeFacturaPorContabilidad(rutProveedor, numeroDoc, dia, tipoDoc);
 }
 
 /**
@@ -1135,7 +1140,8 @@ export async function comprobanteDeFactura(
 async function comprobanteDeFacturaPorContabilidad(
   rut: string,
   numeroDoc: string,
-  dia: string
+  dia: string,
+  tipoDoc = ""
 ): Promise<{ tipo: string; numero: number; anio: number } | null> {
   const inicio = Date.now();
   const numero = numeroDoc.replace(/\.0$/, "").trim();
@@ -1172,10 +1178,14 @@ async function comprobanteDeFacturaPorContabilidad(
       )
     );
     for (let k = 0; k < lote.length; k++) {
-      if ((lote[k]?.detail ?? []).some((l) => esDoc(l, rut, numero))) {
-        const v = lista[i + k];
-        return { tipo: v.voucherType, numero: v.number, anio: v.fiscalYear || Number(dia.slice(0, 4)) };
-      }
+      const propias = (lote[k]?.detail ?? []).filter((l) => esDoc(l, rut, numero));
+      if (propias.length === 0) continue;
+      // Mismo proveedor y número pero otro tipo (factura vs. nota de crédito): se descarta;
+      // si la línea no trae tipo, se acepta.
+      const t = tipoDoc.trim().toUpperCase();
+      if (t && !propias.some((l) => !(l.documentType ?? "").trim() || (l.documentType ?? "").trim().toUpperCase() === t)) continue;
+      const v = lista[i + k];
+      return { tipo: v.voucherType, numero: v.number, anio: v.fiscalYear || Number(dia.slice(0, 4)) };
     }
   }
   return null;
