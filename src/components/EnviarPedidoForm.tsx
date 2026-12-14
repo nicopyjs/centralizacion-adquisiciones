@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SearchCombobox from "./SearchCombobox";
 import SolicitarArticulo from "@/components/SolicitarArticulo";
+import type { SolicitudArticulo } from "@/lib/solicitudes-articulo";
 import { CLASIFICADORES_1, CLASIFICADORES_2 } from "@/lib/clasificadores";
 
 type Articulo = {
@@ -37,6 +38,8 @@ type LineaPedido = {
   // Detalle específico de este artículo (p. ej. color, medida, repuesto para
   // qué equipo). Se agrega al correo junto a la línea del artículo.
   comentario: string;
+  // Artículo que aún no existe: va ligado a una solicitud de creación pendiente.
+  solicitudId?: string;
 };
 
 // Código con el que se guardan los artículos manuales en la planilla: no
@@ -1071,6 +1074,28 @@ export default function EnviarPedidoForm({
     }
   }
 
+  // Pone en el pedido un artículo que aún no existe: Diego lo crea desde Gestión de
+  // Pedidos con un clic y la línea toma el código sola.
+  function agregarArticuloPorCrear(s: SolicitudArticulo) {
+    setLineas((prev) => {
+      if (prev.some((l) => l.solicitudId === s.id)) return prev;
+      return [
+        ...prev.filter((l) => l.codigo || l.comentario),
+        {
+          id: nuevaLineaId(),
+          categoria: "",
+          codigo: `SOL:${s.id}`,
+          nombre: s.nombre,
+          unidad: s.unidad,
+          cantidad: 1,
+          manual: false,
+          comentario: s.detalle ?? "",
+          solicitudId: s.id,
+        },
+      ];
+    });
+  }
+
   function cambiarComentarioLinea(id: string, comentario: string) {
     setLineas((prev) =>
       prev.map((l) => (l.id === id ? { ...l, comentario } : l))
@@ -1342,6 +1367,7 @@ export default function EnviarPedidoForm({
             unidad: l.unidad,
             cantidad: l.cantidad,
             comentario: l.comentario.trim(),
+            solicitudId: l.solicitudId,
           })),
         }),
       });
@@ -2255,6 +2281,18 @@ export default function EnviarPedidoForm({
                         </button>
                       </div>
 
+                      {l.solicitudId ? (
+                        <div className="mb-3 md:col-span-2 md:mb-0">
+                          <span className="inline-flex items-center rounded-full bg-warning-surface px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide text-warning ring-1 ring-warning/40">
+                            Artículo por crear
+                          </span>
+                          <p className="mt-1 text-sm font-semibold text-card-foreground">{l.nombre}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Diego lo crea en Defontana y el pedido sigue su curso. No necesitas hacer nada más.
+                          </p>
+                        </div>
+                      ) : (
+                      <>
                       <div className="mb-3 md:mb-0">
                         <span className={miniLabel}>Categoría</span>
                         <SearchCombobox
@@ -2318,6 +2356,8 @@ export default function EnviarPedidoForm({
                           </p>
                         )}
                       </div>
+                      </>
+                      )}
 
                       <div>
                         <span className={miniLabel}>Cantidad</span>
@@ -2412,6 +2452,8 @@ export default function EnviarPedidoForm({
                 <SolicitarArticulo
                   onCerrar={() => setPidiendoArticulo(false)}
                   onAgregar={agregarArticuloCreado}
+                  onAgregarPorCrear={agregarArticuloPorCrear}
+                  enPedido={lineas.flatMap((l) => (l.solicitudId ? [l.solicitudId] : []))}
                 />
               )}
             </>

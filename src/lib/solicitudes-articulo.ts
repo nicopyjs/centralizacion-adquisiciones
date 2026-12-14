@@ -18,6 +18,8 @@ export type SolicitudArticulo = {
   estado: "pendiente" | "creado" | "rechazado";
   codigo?: string;
   motivo?: string;
+  /** Folio del pedido que lleva este artículo como línea «por crear». */
+  pedidoId?: string;
 };
 
 /** Quien crea los artículos (Diego). Se puede cambiar con RESPONSABLE_ARTICULOS. */
@@ -37,6 +39,37 @@ export async function leerSolicitud(id: string): Promise<SolicitudArticulo | nul
 
 export async function guardarSolicitud(s: SolicitudArticulo): Promise<void> {
   await db().hset(CLAVE, { [s.id]: s });
+}
+
+/** Normaliza un nombre para compararlo sin tildes ni mayúsculas. */
+const normNombre = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Si un artículo recién creado atendía una solicitud ligada a ese pedido, la marca
+ * como creada y avisa a quien la pidió. Nunca lanza.
+ */
+export async function cerrarSolicitudDeLinea(
+  desde: string | null,
+  pedidoId: string,
+  nombreSolicitado: string,
+  codigo: string,
+  nombreCreado: string
+): Promise<void> {
+  try {
+    const s = (await listarSolicitudes()).find(
+      (x) =>
+        x.estado === "pendiente" &&
+        x.pedidoId === pedidoId &&
+        normNombre(x.nombre) === normNombre(nombreSolicitado)
+    );
+    if (!s) return;
+    const creada: SolicitudArticulo = { ...s, estado: "creado", nombre: nombreCreado, codigo };
+    await guardarSolicitud(creada);
+    if (desde) await avisarSolicitudResuelta(desde, creada);
+  } catch (err) {
+    console.error("No se pudo cerrar la solicitud de la línea:", err instanceof Error ? err.message : err);
+  }
 }
 
 async function correo(

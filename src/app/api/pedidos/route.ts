@@ -14,6 +14,8 @@ import { type LineaRecepcion, avisarAlSolicitante, resumenRecepcion } from "@/li
 import { getGoogleEmail, kCorreoPedido } from "@/lib/google-oauth";
 import { areasParaEnviar, esDeSolicitante, nombresPropios, sigueAutorizado } from "@/lib/usuarios";
 import { getSolicitantes } from "@/lib/solicitantes";
+import { CODIGO_ARTICULO_MANUAL } from "@/lib/defontana";
+import { guardarSolicitud, leerSolicitud, type SolicitudArticulo } from "@/lib/solicitudes-articulo";
 import {
   appendRows,
   articulosSheetId,
@@ -117,6 +119,8 @@ type ItemInput = {
   unidad?: unknown;
   cantidad?: unknown;
   comentario?: unknown;
+  /** Línea «por crear»: ligada a una solicitud de artículo nuevo. */
+  solicitudId?: unknown;
 };
 
 type PedidoInput = {
@@ -219,14 +223,45 @@ export async function POST(request: Request) {
       unidad: str(it.unidad) || "UN",
       cantidad: Number(it.cantidad),
       comentario: str(it.comentario),
+      solicitudId: str(it.solicitudId),
     }))
-    .filter((it) => it.codigo && Number.isFinite(it.cantidad) && it.cantidad > 0);
+    .filter((it) => (it.codigo || it.solicitudId) && Number.isFinite(it.cantidad) && it.cantidad > 0);
 
   if (items.length === 0) {
     return NextResponse.json(
       { error: "El pedido debe tener al menos un artículo con cantidad válida." },
       { status: 400 }
     );
+  }
+
+  // Líneas «por crear»: el artículo aún no existe, pero hay una solicitud pendiente
+  // de quien envía el pedido. Entran como artículo MANUAL y Gestión lo crea con un clic.
+  const emailGoogle = await getGoogleEmail();
+  const solicitudesLigadas: SolicitudArticulo[] = [];
+  for (const it of items) {
+    if (!it.solicitudId) continue;
+    const s = emailGoogle ? await leerSolicitud(it.solicitudId).catch(() => null) : null;
+    if (!s || s.solicitante !== emailGoogle) {
+      return NextResponse.json({ error: "No encontré tu solicitud de artículo nuevo." }, { status: 400 });
+    }
+    if (s.estado !== "pendiente") {
+      return NextResponse.json(
+        { error: `La solicitud «${s.nombre}» ya no está pendiente: agrégalo desde el catálogo.` },
+        { status: 409 }
+      );
+    }
+    if (s.pedidoId || solicitudesLigadas.some((x) => x.id === s.id)) {
+      return NextResponse.json(
+        { error: `«${s.nombre}» ya va en otro pedido. Quítalo de este.` },
+        { status: 409 }
+      );
+    }
+    solicitudesLigadas.push(s);
+    it.codigo = CODIGO_ARTICULO_MANUAL;
+    it.nombre = s.nombre;
+    it.unidad = s.unidad;
+    it.categoria = "";
+    it.comentario = it.comentario || s.detalle;
   }
 
   // Solo artículos que existen en el catálogo: los nuevos se piden crear primero.
@@ -239,7 +274,7 @@ export async function POST(request: Request) {
       { status: 502 }
     );
   }
-  const inexistentes = items.filter((it) => !existentes.has(it.codigo));
+  const inexistentes = items.filter((it) => !it.solicitudId && !existentes.has(it.codigo));
   if (inexistentes.length > 0) {
     return NextResponse.json(
       {
@@ -252,7 +287,6 @@ export async function POST(request: Request) {
   // Sin cuenta @nebchile.cl (los maestros) el pedido queda «Pendiente
   // aprobación» hasta que un supervisor del área lo apruebe. Como esta ruta es
   // pública para ellos, se exige un solicitante de la nómina y un área válida.
-  const emailGoogle = await getGoogleEmail();
   const permitidas = await areasParaEnviar(emailGoogle);
   if (permitidas && !permitidas.some((a) => norm(a) === norm(area))) {
     return NextResponse.json(
@@ -355,6 +389,9 @@ export async function POST(request: Request) {
     ]);
 
     await appendRows(sheetId, PEDIDOS_SHEET, rows);
+    for (const s of solicitudesLigadas) {
+      await guardarSolicitud({ ...s, pedidoId });
+    }
 
     if (pendiente) {
       await avisarSupervisores({

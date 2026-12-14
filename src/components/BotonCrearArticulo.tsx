@@ -40,16 +40,24 @@ export default function BotonCrearArticulo() {
 export function DialogoCrearArticulo({
   onCerrar,
   solicitud,
+  linea,
+  onCreado,
 }: {
   onCerrar: () => void;
   /** Solicitud que se está atendiendo: precarga los datos y se marca como creada. */
   solicitud?: { id: string; nombre: string; unidad: string };
+  /**
+   * Línea «por crear» de un pedido: el artículo se crea y la línea toma el código
+   * nueva; el diálogo se cierra solo.
+   */
+  linea?: { pedidoId: string; fila: number; nombre: string; unidad: string };
+  onCreado?: (r: { codigo: string; categoria: string; nombre: string; unidad: string }) => void;
 }) {
   const [listas, setListas] = useState<Listas | null>(null);
   const [catalogo, setCatalogo] = useState<ArticuloCatalogo[]>([]);
-  const [nombre, setNombre] = useState(solicitud?.nombre ?? "");
+  const [nombre, setNombre] = useState(solicitud?.nombre ?? linea?.nombre ?? "");
   const [catId, setCatId] = useState("");
-  const [unidad, setUnidad] = useState(solicitud?.unidad ?? "UN");
+  const [unidad, setUnidad] = useState(solicitud?.unidad ?? linea?.unidad ?? "UN");
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creado, setCreado] = useState<{ codigo: string; nombre: string } | null>(null);
@@ -120,6 +128,25 @@ export function DialogoCrearArticulo({
     if (!catId) return setError("Elige la categoría: un artículo no se crea sin categoría.");
     setCreando(true);
     try {
+      if (linea) {
+        const res = await fetch("/api/pedidos/modificar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            accion: "crearArticulo",
+            pedidoId: linea.pedidoId,
+            fila: linea.fila,
+            nombre,
+            unidad,
+            categoriaId: Number(catId),
+          }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || "No se pudo crear el artículo.");
+        onCreado?.({ codigo: d.codigo, categoria: d.categoria, nombre: nombre.toUpperCase(), unidad });
+        onCerrar();
+        return;
+      }
       const res = await fetch("/api/articulos/crear", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -289,7 +316,7 @@ export function DialogoCrearArticulo({
             disabled={creando || !listas || !cargado || !nombre.trim() || Boolean(exacto)}
             className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
           >
-            {creando ? "Creando…" : "Crear en Defontana"}
+            {creando ? "Creando…" : linea ? "Crear y poner en el pedido" : "Crear en Defontana"}
           </button>
         </form>
       </div>

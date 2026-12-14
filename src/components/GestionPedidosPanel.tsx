@@ -22,7 +22,7 @@ import {
   problemasRecepcion,
   type LineaOC,
 } from "@/lib/defontana";
-import BotonCrearArticulo from "@/components/BotonCrearArticulo";
+import BotonCrearArticulo, { DialogoCrearArticulo } from "@/components/BotonCrearArticulo";
 import SolicitudesArticulo from "@/components/SolicitudesArticulo";
 
 type PedidoItem = {
@@ -2234,6 +2234,22 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
                 );
                 setSeleccionFilas(new Set());
               }}
+              onArticuloCreado={(fila, r) =>
+                setPedidos((prev) =>
+                  prev.map((p) =>
+                    p.pedidoId !== pedidoActual.pedidoId
+                      ? p
+                      : {
+                          ...p,
+                          items: p.items.map((x) =>
+                            x.fila === fila
+                              ? { ...x, codigo: r.codigo, categoria: r.categoria, nombre: r.nombre, unidad: r.unidad }
+                              : x
+                          ),
+                        }
+                  )
+                )
+              }
               onAplicarATodos={aplicarCamposEnBloque}
               hayCambiosPendientes={totalCambios > 0}
               onModificar={setModificando}
@@ -6492,6 +6508,7 @@ function Detalle({
   onAnularLinea,
   onReactivarLinea,
   onOcAsociada,
+  onArticuloCreado,
 }: {
   pedido: PedidoResumen;
   /** Se asoció (o quitó, con "") una OC a estas filas. */
@@ -6500,6 +6517,11 @@ function Detalle({
     oc: string,
     /** Artículos manuales que se crearon en Defontana junto con la OC. */
     articulosCreados?: { fila: number; codigo: string; categoria: string }[]
+  ) => void;
+  /** Un artículo «por crear» ya existe en Defontana: la línea toma su código. */
+  onArticuloCreado: (
+    fila: number,
+    r: { codigo: string; categoria: string; nombre: string; unidad: string }
   ) => void;
   ediciones: Record<number, LineaEdit>;
   guardando: Record<number, boolean>;
@@ -6543,6 +6565,7 @@ function Detalle({
   const [datosAbiertos, setDatosAbiertos] = useState(false);
   // OC asociadas a los artículos: se leen de Defontana (proveedor, fecha, estado).
   const [asociando, setAsociando] = useState(false);
+  const [creandoLinea, setCreandoLinea] = useState<PedidoItem | null>(null);
   const [creandoOC, setCreandoOC] = useState(false);
   const [verOC, setVerOC] = useState<{ oc: string; pedidoId?: string; solo?: "facturas" | "inventario" } | null>(null);
   const [verPago, setVerPago] = useState<string | null>(null);
@@ -7102,6 +7125,18 @@ function Detalle({
       </div>
 
       {verPago && <DialogoPagos oc={verPago} onCerrar={() => setVerPago(null)} />}
+      {creandoLinea && (
+        <DialogoCrearArticulo
+          linea={{
+            pedidoId: pedido.pedidoId,
+            fila: creandoLinea.fila,
+            nombre: creandoLinea.nombre,
+            unidad: creandoLinea.unidad,
+          }}
+          onCreado={(r) => onArticuloCreado(creandoLinea.fila, r)}
+          onCerrar={() => setCreandoLinea(null)}
+        />
+      )}
       {verOC && (
         <DialogoDetalleOC oc={verOC.oc} pedidoId={verOC.pedidoId} solo={verOC.solo} onCerrar={() => setVerOC(null)} />
       )}
@@ -7231,7 +7266,7 @@ function Detalle({
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                       {it.codigo === CODIGO_ARTICULO_MANUAL ? (
                         <span className="rounded border-2 border-red-600 bg-red-600 px-1.5 py-px text-[11px] font-extrabold uppercase tracking-wider text-white shadow-sm">
-                          MANUAL
+                          POR CREAR
                         </span>
                       ) : (
                         <span title={it.categoria || undefined}>{it.codigo}</span>
@@ -7425,6 +7460,17 @@ function Detalle({
                             : "Guardar"}
                       </button>
                     ) : null}
+                    {it.codigo === CODIGO_ARTICULO_MANUAL && !it.anulado && !bloqueado && (
+                      <button
+                        type="button"
+                        onClick={() => setCreandoLinea(it)}
+                        disabled={lock}
+                        title="Crear este artículo en Defontana y dejarlo en el pedido"
+                        className="mb-1 mr-1 inline-flex h-9 items-center rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:opacity-90 disabled:opacity-50"
+                      >
+                        Crear artículo
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onModificar({ tipo: "linea", item: it })}

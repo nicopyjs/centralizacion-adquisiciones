@@ -198,7 +198,7 @@ export async function POST(request: Request) {
     if (manuales.length > 0) {
       return NextResponse.json(
         {
-          error: `Primero crea estos artículos manuales en Defontana (lápiz de la línea → «Crear este artículo»): ${manuales.map(({ row }) => `«${str(row[12])}»`).join(", ")}.`,
+          error: `Primero crea estos artículos manuales en Defontana (botón «Crear artículo» de cada línea): ${manuales.map(({ row }) => `«${str(row[12])}»`).join(", ")}.`,
         },
         { status: 409 }
       );
