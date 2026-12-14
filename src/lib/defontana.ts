@@ -1954,7 +1954,10 @@ async function saldosDeFacturas(
   const out = new Map<string, { saldo: number; total: number }>();
   const dias = Array.from(new Set(docs.map((d) => (d.emissionDate ?? "").slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))));
   for (const dia of dias) {
-    for (let pagina = 0; pagina < 5; pagina++) {
+    // La factura puede registrarse días después de emitida: el listado se filtra
+    // por la fecha de registro, así que se cubre la emisión y los 10 días siguientes.
+    const fin = new Date(new Date(`${dia}T12:00:00Z`).getTime() + 10 * 864e5).toISOString().slice(0, 10);
+    for (let pagina = 0; pagina < 8; pagina++) {
       const l = await llamar<{
         data?: {
           data?: {
@@ -1965,10 +1968,13 @@ async function saldosDeFacturas(
             accoutingBalance?: number | string;
           }[];
           recordsTotal?: number;
+          error?: string | null;
         } | null;
       }>(
-        `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${dia}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
+        `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${fin}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
       );
+      // Servicio de facturación de Defontana caído: lista vacía con éxito; no es "sin saldo".
+      if (l.data?.error) return out;
       const filas = l.data?.data ?? [];
       for (const f of filas) {
         const numDoc = limpio(String(f.documentNumber ?? ""));

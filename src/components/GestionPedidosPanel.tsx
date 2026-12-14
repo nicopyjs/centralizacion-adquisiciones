@@ -7621,26 +7621,6 @@ function Detalle({
                             ) : (
                               <span className={`${chip} ${no}`}>Sin factura</span>
                             )}
-                            {d.pago && (
-                              <button
-                                type="button"
-                                onClick={() => setVerPago(it.ocAsociada)}
-                                title={`Clic para ver la factura, sus vencimientos y cómo se pagó. Estado según el saldo contable de Defontana: ${d.pago.pagadas} pagada(s), ${d.pago.parciales} con pago parcial, ${d.pago.impagas} sin pagar. Saldo por pagar: ${clp(d.pago.saldo)}.`}
-                                className={`${chip} cursor-pointer hover:underline ${
-                                  d.pago.parciales === 0 && d.pago.impagas === 0
-                                    ? si
-                                    : d.pago.pagadas === 0 && d.pago.parciales === 0
-                                      ? "bg-red-100 text-red-800 ring-red-500"
-                                      : "bg-amber-100 text-amber-900 ring-amber-600"
-                                }`}
-                              >
-                                {d.pago.parciales === 0 && d.pago.impagas === 0
-                                  ? `✓ ${d.pago.pagadas > 1 ? "Facturas pagadas" : "Factura pagada"}`
-                                  : d.pago.pagadas === 0 && d.pago.parciales === 0
-                                    ? `⚠ Por pagar ${clp(d.pago.saldo)}`
-                                    : `⚠ Pago parcial · saldo ${clp(d.pago.saldo)}`}
-                              </button>
-                            )}
                             {(d.inventario.PE_CD ?? 0) > 0 ? (
                               <button
                                 type="button"
@@ -7692,6 +7672,39 @@ function Detalle({
                                 {d.notasCredito} NC
                               </span>
                             )}
+                            {d.facturas > 0 &&
+                              (() => {
+                                const p = d.pago;
+                                const pagada = !!p && p.parciales === 0 && p.impagas === 0;
+                                const pendiente = !!p && !pagada && p.pagadas === 0 && p.parciales === 0;
+                                const estilo = !p
+                                  ? "bg-slate-200 text-slate-700 ring-slate-400"
+                                  : pagada
+                                    ? "bg-emerald-600 text-white ring-emerald-800"
+                                    : pendiente
+                                      ? "bg-red-600 text-white ring-red-800"
+                                      : "bg-amber-500 text-amber-950 ring-amber-700";
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setVerPago(it.ocAsociada)}
+                                    title={
+                                      p
+                                        ? `Clic para ver la factura, sus vencimientos y cómo se pagó. Estado según el saldo contable de Defontana: ${p.pagadas} pagada(s), ${p.parciales} con pago parcial, ${p.impagas} sin pagar. Saldo por pagar: ${clp(p.saldo)}.`
+                                        : "Defontana no entregó el saldo de la factura (a veces su servicio de facturación no responde). Clic para reintentar."
+                                    }
+                                    className={`${chip} cursor-pointer px-2.5 py-1 text-xs uppercase tracking-wide shadow-sm hover:brightness-110 ${estilo}`}
+                                  >
+                                    {!p
+                                      ? "Pago: sin dato"
+                                      : pagada
+                                        ? "✓ Pagada"
+                                        : pendiente
+                                          ? `⚠ Pendiente · ${clp(p.saldo)}`
+                                          : `⚠ Pago parcial · saldo ${clp(p.saldo)}`}
+                                  </button>
+                                );
+                              })()}
                           </span>
                         );
                       })()}
