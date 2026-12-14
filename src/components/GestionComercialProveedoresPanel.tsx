@@ -280,7 +280,7 @@ export default function GestionComercialProveedoresPanel() {
       <p className="text-xs text-muted-foreground">
         Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
-        información y no se descuentan. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
+        información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
         Defontana.
       </p>
     </div>
