@@ -4,6 +4,7 @@ import {
   AVISO_RECEPCION,
   ESTADOS_OC_ASOCIABLES,
   ambienteDefontana,
+  listarBodegas,
   crearConsumoInterno,
   crearParteEntradaCostoDirecto,
   problemasPorRecibir,
@@ -131,6 +132,21 @@ export async function POST(request: Request) {
   }));
   if (!pedidoId || !bodega || lineas.length === 0 || lineas.length > 100) {
     return NextResponse.json({ error: "Datos inválidos." }, { status: 400 });
+  }
+  if (accion === "pe_cd") {
+    // Un parte de entrada costo directo solo entra a «PROYECTOS CD».
+    try {
+      const bs = await listarBodegas();
+      const cd = bs.find((b) => /proyectos\s*cd/i.test(b.nombre)) ?? bs.find((b) => /proyectos/i.test(b.nombre));
+      if (!cd || cd.codigo !== bodega) {
+        return NextResponse.json(
+          { error: "El parte de entrada de costo directo solo puede ingresar a la bodega PROYECTOS CD." },
+          { status: 400 }
+        );
+      }
+    } catch {
+      return NextResponse.json({ error: "No pude verificar la bodega en Defontana. Intenta de nuevo." }, { status: 502 });
+    }
   }
   if (
     lineas.some(

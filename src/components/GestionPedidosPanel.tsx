@@ -2756,7 +2756,7 @@ function DialogoConsumo({
   // La OC se elige entre las asociadas al pedido; «otra» permite digitar un N°.
   const [otraOc, setOtraOc] = useState(false);
   const [ocsPedido, setOcsPedido] = useState<Record<string, InfoOC>>({});
-  const [accion, setAccion] = useState<Accion>("rec_ci");
+  const [accion, setAccion] = useState<Accion>("pe_cd");
   // «Entra stock» por OC (rec*) o por ingreso directo sin OC (pe_cd, con
   // costo escrito a mano); solo "ci" consume stock que ya existía. pe_cd es
   // un paso único (entrada + gasto a la vez, ver nota en el endpoint), no
@@ -2902,20 +2902,20 @@ function DialogoConsumo({
         ocInfo?.estado === "inexistente" ||
         problemasOC.length > 0));
 
-  // pe_cd: la bodega es siempre «PROYECTOS CD» por defecto (con o sin OC); al
-  // volver a otra acción se restituye la bodega habitual. Se puede cambiar a mano.
+  // pe_cd: la bodega es siempre «PROYECTOS CD» y no se puede cambiar (un PE_CD no
+  // va a otra bodega); al volver a otra acción se restituye la bodega habitual.
+  const bodegaCD =
+    bodegas.find((b) => /proyectos\s*cd/i.test(b.nombre)) ??
+    bodegas.find((b) => /proyectos/i.test(b.nombre));
   useEffect(() => {
-    const cd =
-      bodegas.find((b) => /proyectos\s*cd/i.test(b.nombre)) ??
-      bodegas.find((b) => /proyectos/i.test(b.nombre));
-    if (!cd) return;
+    if (!bodegaCD) return;
     setBodega((prev) => {
-      if (conEntradaDirecta) return !prev || prev === "BODEGACENTRAL" ? cd.codigo : prev;
-      return prev === cd.codigo && bodegas.some((b) => b.codigo === "BODEGACENTRAL")
+      if (conEntradaDirecta) return bodegaCD.codigo;
+      return prev === bodegaCD.codigo && bodegas.some((b) => b.codigo === "BODEGACENTRAL")
         ? "BODEGACENTRAL"
         : prev;
     });
-  }, [conEntradaDirecta, bodegas]);
+  }, [conEntradaDirecta, bodegas, bodegaCD]);
 
   // pe_cd con una OC válida: autocompleta el costo por línea con el precio de la
   // OC (sin pisar lo ya editado a mano).
@@ -3251,11 +3251,15 @@ function DialogoConsumo({
           <select
             value={bodega}
             onChange={(e) => setBodega(e.target.value)}
-            disabled={cargando || enviando}
+            disabled={cargando || enviando || (conEntradaDirecta && !!bodegaCD)}
             className={inputClass}
           >
-            <option value="">{cargando ? "Cargando…" : "Elige una bodega"}</option>
-            {bodegas.map((b) => {
+            {!(conEntradaDirecta && bodegaCD) && (
+              <option value="">{cargando ? "Cargando…" : "Elige una bodega"}</option>
+            )}
+            {bodegas
+              .filter((b) => !(conEntradaDirecta && bodegaCD) || b.codigo === bodegaCD.codigo)
+              .map((b) => {
               const st = stock?.[b.codigo];
               const ok = st
                 ? elegibles.filter((i) => (st[i.codigo] ?? 0) >= Number(cant(i) || 0)).length
@@ -7696,12 +7700,12 @@ function Detalle({
                                     className={`${chip} cursor-pointer px-2.5 py-1 text-xs uppercase tracking-wide shadow-sm hover:brightness-110 ${estilo}`}
                                   >
                                     {!p
-                                      ? "Pago: sin dato"
+                                      ? "Estado factura: sin dato"
                                       : pagada
-                                        ? "✓ Pagada"
+                                        ? "Estado factura: ✓ Pagada"
                                         : pendiente
-                                          ? `⚠ Pendiente · ${clp(p.saldo)}`
-                                          : `⚠ Pago parcial · saldo ${clp(p.saldo)}`}
+                                          ? `Estado factura: ⚠ Pendiente de pago · ${clp(p.saldo)}`
+                                          : `Estado factura: ⚠ Pago parcial · saldo ${clp(p.saldo)}`}
                                   </button>
                                 );
                               })()}
