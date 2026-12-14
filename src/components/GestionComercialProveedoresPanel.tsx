@@ -10,7 +10,7 @@ type DocPendiente = {
   vence: string;
   esCheque: boolean;
 };
-type OCSinConsumir = { numero: number; estado: string; total: number; facturado: number; pendiente: number };
+type OCSinConsumir = { numero: number; fecha: string; centro: string; estado: string; total: number; facturado: number; pendiente: number };
 type Proveedor = {
   id: string;
   nombre: string;
@@ -192,6 +192,8 @@ export default function GestionComercialProveedoresPanel() {
                                 <thead className="text-left text-muted-foreground">
                                   <tr>
                                     <th className="py-1">OC</th>
+                                    <th>Fecha OC</th>
+                                    <th>CN</th>
                                     <th>Estado</th>
                                     <th className="text-right">Total</th>
                                     <th className="text-right">Facturado</th>
@@ -202,6 +204,8 @@ export default function GestionComercialProveedoresPanel() {
                                   {p.ocs.map((o) => (
                                     <tr key={o.numero} className="border-t border-border">
                                       <td className="py-1 font-semibold tabular-nums">{o.numero}</td>
+                                      <td className="tabular-nums">{fecha(o.fecha)}</td>
+                                      <td className="font-mono text-[11px]">{o.centro || "—"}</td>
                                       <td>{o.estado}</td>
                                       <td className="text-right tabular-nums">{clp(o.total)}</td>
                                       <td className="text-right tabular-nums">{clp(o.facturado)}</td>
@@ -210,7 +214,7 @@ export default function GestionComercialProveedoresPanel() {
                                   ))}
                                   {p.ocs.length === 0 && (
                                     <tr>
-                                      <td colSpan={5} className="py-2 text-muted-foreground">
+                                      <td colSpan={7} className="py-2 text-muted-foreground">
                                         Sin OC pendientes de facturar.
                                       </td>
                                     </tr>
@@ -219,7 +223,7 @@ export default function GestionComercialProveedoresPanel() {
                                 {p.ocs.length > 0 && (
                                   <tfoot>
                                     <tr className="border-t-2 border-foreground/40 font-extrabold">
-                                      <td className="py-1.5" colSpan={2}>
+                                      <td className="py-1.5" colSpan={4}>
                                         Total
                                       </td>
                                       <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.total, 0))}</td>
