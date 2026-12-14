@@ -2284,6 +2284,8 @@ export type DocPendienteProveedor = {
 
 export type OCSinConsumir = {
   numero: number;
+  fecha: string;
+  centro: string;
   estado: string;
   total: number;
   facturado: number;
@@ -2526,12 +2528,12 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
         const hoy = new Date();
         const desde = new Date(hoy.getTime() - 365 * 864e5).toISOString().slice(0, 10);
         const hasta = hoy.toISOString().slice(0, 10);
-        const todas: { number: number; status: string; totalLocalCurrency: string; paymentCondition?: string }[] = [];
+        const todas: { number: number; status: string; totalLocalCurrency: string; paymentCondition?: string; emissionDate?: string; businessCenterId?: string }[] = [];
         for (let pagina = 0; pagina < 6; pagina++) {
           const r = await llamar<{
             success: boolean;
             message?: string | null;
-            data?: { number: number; status: string; totalLocalCurrency: string; paymentCondition?: string }[];
+            data?: { number: number; status: string; totalLocalCurrency: string; paymentCondition?: string; emissionDate?: string; businessCenterId?: string }[];
           }>(
             `/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hasta}&ItemsPerPage=100&Page=${pagina}&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
           );
@@ -2561,7 +2563,7 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
                   return a + (/^NC|nota de cr/i.test(x.documentType ?? "") ? -t : t);
                 }, 0);
                 const total = soloEnteros(o.totalLocalCurrency);
-                return { numero: o.number, estado: o.status, total, facturado, pendiente: Math.max(0, total - facturado) };
+                return { numero: o.number, fecha: (o.emissionDate ?? "").slice(0, 10), centro: (o.businessCenterId ?? "").trim(), estado: o.status, total, facturado, pendiente: Math.max(0, total - facturado) };
               } catch {
                 fallaron++;
                 return null;
