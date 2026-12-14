@@ -2330,13 +2330,15 @@ async function documentosPendientesProveedor(rut: string): Promise<DocPendienteP
   type Pagina = { documents?: Partida[]; totalItems?: number; success?: boolean; message?: string };
   const url = (p: number) =>
     `/api/Accounting/GetPurchaseDocumentsToPay?fileID=${encodeURIComponent(rut)}&ItemsPerPage=100&Page=${p}`;
-  const primera = await llamar<Pagina>(url(1));
+  // OJO: este endpoint pagina desde 0 (Page=0 es la primera página; con Page=1 un proveedor
+  // con menos de 100 partidas devuelve vacío).
+  const primera = await llamar<Pagina>(url(0));
   if (primera.success === false) throw new Error(primera.message || "No se pudieron leer los documentos por pagar.");
   const partidas: Partida[] = [...(primera.documents ?? [])];
   const paginas = Math.min(60, Math.ceil((primera.totalItems ?? 0) / 100));
-  for (let p = 2; p <= paginas; p += 6) {
+  for (let p = 1; p < paginas; p += 6) {
     const lote = await Promise.all(
-      Array.from({ length: Math.min(6, paginas - p + 1) }, (_, k) => llamar<Pagina>(url(p + k)))
+      Array.from({ length: Math.min(6, paginas - p) }, (_, k) => llamar<Pagina>(url(p + k)))
     );
     for (const r of lote) partidas.push(...(r.documents ?? []));
   }
