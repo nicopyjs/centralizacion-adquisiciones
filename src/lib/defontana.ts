@@ -2261,3 +2261,193 @@ export async function productosActivos(): Promise<ProductoDefontana[]> {
   }
   return productos;
 }
+
+// ---------------------------------------------------------------------------
+// Línea de crédito con un proveedor: OC sin consumir, facturas y cheques pendientes.
+// ---------------------------------------------------------------------------
+
+/** Cuenta contable «CHEQUES POR PAGAR» (plan de cuentas de NEB, verificado en producción). */
+const CUENTA_CHEQUES_POR_PAGAR = "2110703003";
+/** Estados de OC que todavía comprometen la línea mientras no se facture. */
+const ESTADOS_OC_VIVAS = ["aprobado", "parcialmente recepcionado", "completamente recepcionado"];
+
+export type DocPendienteProveedor = {
+  cuenta: string;
+  tipo: string;
+  numero: string;
+  /** Saldo neto del documento (CLP); positivo = se debe. */
+  monto: number;
+  /** "YYYY-MM-DD" del vencimiento más próximo de lo que se debe. */
+  vence: string;
+  esCheque: boolean;
+};
+
+export type OCSinConsumir = {
+  numero: number;
+  estado: string;
+  total: number;
+  facturado: number;
+  /** Lo que de la OC aún no se factura (total − facturado, mínimo 0). */
+  pendiente: number;
+};
+
+export type LineaProveedor = {
+  rut: string;
+  /** null si no se pudo calcular esa parte (ver `avisos`). */
+  ocsSinConsumir: number | null;
+  facturasPendientes: number | null;
+  chequesPendientes: number | null;
+  ocs: OCSinConsumir[];
+  documentos: DocPendienteProveedor[];
+  /** Condición de pago más usada en las OC del proveedor (p. ej. CHEQUE306090). */
+  condicionPago: string;
+  avisos: string[];
+};
+
+const soloEnteros = (s: unknown) => Number(String(s ?? "").replace(/[^\d-]/g, "")) || 0;
+
+/**
+ * Documentos de compra pendientes de pago de un proveedor, por RUT
+ * (Accounting/GetPurchaseDocumentsToPay: partidas abiertas de la cuenta del proveedor).
+ * El endpoint devuelve también partidas ya saldadas como pares de signo opuesto, así que
+ * se suman por documento y solo quedan los que tienen saldo. No usa Purchase/List.
+ */
+async function documentosPendientesProveedor(rut: string): Promise<DocPendienteProveedor[]> {
+  type Partida = {
+    idTipoDocumento?: string;
+    idCuenta?: string;
+    series?: string | null;
+    number?: number;
+    expirationDate?: string;
+    amount?: number;
+  };
+  type Pagina = { documents?: Partida[]; totalItems?: number; success?: boolean; message?: string };
+  const url = (p: number) =>
+    `/api/Accounting/GetPurchaseDocumentsToPay?fileID=${encodeURIComponent(rut)}&ItemsPerPage=100&Page=${p}`;
+  const primera = await llamar<Pagina>(url(1));
+  if (primera.success === false) throw new Error(primera.message || "No se pudieron leer los documentos por pagar.");
+  const partidas: Partida[] = [...(primera.documents ?? [])];
+  const paginas = Math.min(60, Math.ceil((primera.totalItems ?? 0) / 100));
+  for (let p = 2; p <= paginas; p += 6) {
+    const lote = await Promise.all(
+      Array.from({ length: Math.min(6, paginas - p + 1) }, (_, k) => llamar<Pagina>(url(p + k)))
+    );
+    for (const r of lote) partidas.push(...(r.documents ?? []));
+  }
+  const porDoc = new Map<string, { cuenta: string; tipo: string; numero: string; neto: number; positivas: string[]; todas: string[] }>();
+  for (const x of partidas) {
+    const clave = `${x.idCuenta}|${x.idTipoDocumento}|${x.series ?? ""}|${x.number}`;
+    const d = porDoc.get(clave) ?? {
+      cuenta: x.idCuenta ?? "",
+      tipo: x.idTipoDocumento ?? "",
+      numero: String(x.number ?? ""),
+      neto: 0,
+      positivas: [],
+      todas: [],
+    };
+    const venc = (x.expirationDate ?? "").slice(0, 10);
+    d.neto += Number(x.amount) || 0;
+    d.todas.push(venc);
+    if ((Number(x.amount) || 0) > 0) d.positivas.push(venc);
+    porDoc.set(clave, d);
+  }
+  return Array.from(porDoc.values())
+    .filter((d) => Math.abs(d.neto) > 0.5)
+    .map((d) => ({
+      cuenta: d.cuenta,
+      tipo: d.tipo,
+      numero: d.numero,
+      monto: d.neto,
+      vence: (d.positivas.length > 0 ? d.positivas : d.todas).sort()[0] ?? "",
+      esCheque: d.cuenta === CUENTA_CHEQUES_POR_PAGAR,
+    }))
+    .sort((a, b) => a.vence.localeCompare(b.vence));
+}
+
+/**
+ * Cuánto de la línea de un proveedor está comprometido: OC vivas sin facturar,
+ * facturas pendientes de pago y cheques pendientes (cuenta «Cheques por pagar»).
+ * Cada parte falla por separado y se informa en `avisos`.
+ */
+export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
+  const res: LineaProveedor = {
+    rut,
+    ocsSinConsumir: null,
+    facturasPendientes: null,
+    chequesPendientes: null,
+    ocs: [],
+    documentos: [],
+    condicionPago: "",
+    avisos: [],
+  };
+
+  await Promise.all([
+    (async () => {
+      try {
+        const docs = await documentosPendientesProveedor(rut);
+        res.documentos = docs;
+        res.facturasPendientes = docs.filter((d) => !d.esCheque).reduce((a, d) => a + d.monto, 0);
+        res.chequesPendientes = docs.filter((d) => d.esCheque).reduce((a, d) => a + d.monto, 0);
+      } catch (e) {
+        res.avisos.push(`Facturas y cheques pendientes: ${e instanceof Error ? e.message : "error de Defontana"}`);
+      }
+    })(),
+    (async () => {
+      try {
+        const hoy = new Date();
+        const desde = new Date(hoy.getTime() - 365 * 864e5).toISOString().slice(0, 10);
+        const hasta = hoy.toISOString().slice(0, 10);
+        const todas: { number: number; status: string; totalLocalCurrency: string; paymentCondition?: string }[] = [];
+        for (let pagina = 0; pagina < 6; pagina++) {
+          const r = await llamar<{
+            success: boolean;
+            message?: string | null;
+            data?: { number: number; status: string; totalLocalCurrency: string; paymentCondition?: string }[];
+          }>(
+            `/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hasta}&ItemsPerPage=100&Page=${pagina}&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
+          );
+          if (!r.success) throw new Error(r.message || "No se pudieron leer las OC.");
+          todas.push(...(r.data ?? []));
+          if ((r.data?.length ?? 0) < 100) break;
+        }
+        const cuentas = new Map<string, number>();
+        for (const o of todas) {
+          const c = (o.paymentCondition ?? "").trim();
+          if (c) cuentas.set(c, (cuentas.get(c) ?? 0) + 1);
+        }
+        res.condicionPago = Array.from(cuentas.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+
+        const vivas = todas.filter((o) => ESTADOS_OC_VIVAS.includes((o.status ?? "").trim().toLowerCase()));
+        const ocs: OCSinConsumir[] = [];
+        let fallaron = 0;
+        for (let i = 0; i < vivas.length; i += 8) {
+          const lote = await Promise.all(
+            vivas.slice(i, i + 8).map(async (o) => {
+              try {
+                const d = await llamar<{ documents?: { documentType?: string; total?: number | string }[] }>(
+                  `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${o.number}`
+                );
+                const facturado = (d.documents ?? []).reduce((a, x) => {
+                  const t = Math.abs(Number(x.total) || 0);
+                  return a + (/^NC|nota de cr/i.test(x.documentType ?? "") ? -t : t);
+                }, 0);
+                const total = soloEnteros(o.totalLocalCurrency);
+                return { numero: o.number, estado: o.status, total, facturado, pendiente: Math.max(0, total - facturado) };
+              } catch {
+                fallaron++;
+                return null;
+              }
+            })
+          );
+          for (const x of lote) if (x) ocs.push(x);
+        }
+        if (fallaron > 0) res.avisos.push(`OC sin consumir: no pude leer las facturas de ${fallaron} OC; el total puede estar sobrestimado.`);
+        res.ocs = ocs.filter((o) => o.pendiente > 0).sort((a, b) => b.numero - a.numero);
+        res.ocsSinConsumir = res.ocs.reduce((a, o) => a + o.pendiente, 0);
+      } catch (e) {
+        res.avisos.push(`OC sin consumir: ${e instanceof Error ? e.message : "error de Defontana"}`);
+      }
+    })(),
+  ]);
+  return res;
+}
