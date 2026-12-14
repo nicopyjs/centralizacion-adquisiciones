@@ -97,10 +97,10 @@ export default function GestionComercialProveedoresPanel() {
             <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground">
               <th className="px-4 py-3">Proveedor</th>
               <th className="px-4 py-3 text-right">Línea pactada</th>
-              <th className="px-4 py-3 text-right">OCs sin consumir</th>
               <th className="px-4 py-3 text-right">Factura (pendiente de pago)</th>
-              <th className="px-4 py-3 text-right">Cheque (pendiente de pago)</th>
+              <th className="px-4 py-3 text-right">Cheque (por pagar)</th>
               <th className="px-4 py-3 text-right">Línea disponible</th>
+              <th className="px-4 py-3 text-right">OCs sin consumir</th>
               <th className="px-4 py-3">Condición comercial</th>
               <th className="px-4 py-3">PDF</th>
             </tr>
@@ -114,7 +114,7 @@ export default function GestionComercialProveedoresPanel() {
               </tr>
             )}
             {datos?.map((p) => {
-              const partes = [p.ocsSinConsumir, p.facturasPendientes, p.chequesPendientes];
+              const partes = [p.facturasPendientes, p.chequesPendientes];
               const completo = partes.every((x) => x !== null);
               const usada = partes.reduce<number>((a, x) => a + (x ?? 0), 0);
               const disponible = p.lineaPactada - usada;
@@ -138,7 +138,6 @@ export default function GestionComercialProveedoresPanel() {
                       </button>
                     </td>
                     <td className="px-4 py-4 text-right font-semibold tabular-nums">{clp(p.lineaPactada)}</td>
-                    <td className="px-4 py-4 text-right tabular-nums">{celda(p.ocsSinConsumir)}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{celda(p.facturasPendientes)}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{celda(p.chequesPendientes)}</td>
                     <td className="px-4 py-4 text-right">
@@ -149,6 +148,9 @@ export default function GestionComercialProveedoresPanel() {
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
                         {pct.toFixed(0)}% usada{completo ? "" : " · incompleto"}
                       </div>
+                    </td>
+                    <td className="px-4 py-4 text-right tabular-nums text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
+                      {celda(p.ocsSinConsumir)}
                     </td>
                     <td className="px-4 py-4 text-muted-foreground">{condicionLegible(p.condicionPago)}</td>
                     <td className="px-4 py-4">
@@ -276,8 +278,10 @@ export default function GestionComercialProveedoresPanel() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Línea disponible = línea pactada − (OCs sin consumir + facturas pendientes de pago + cheques pendientes de pago). La
-        línea pactada de ANWO ($150.000.000) es un valor de prueba que puede cambiar; el resto sale de Defontana.
+        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar (cheques ya emitidos y aún no
+        cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
+        información y no se descuentan. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
+        Defontana.
       </p>
     </div>
   );
