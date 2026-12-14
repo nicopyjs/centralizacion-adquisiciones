@@ -15,4 +15,5 @@ export const PROVEEDORES_CON_LINEA: ProveedorConLinea[] = [
   // Línea pactada de prueba (valor provisorio): reemplazar por la real.
   { id: "bosch", nombre: "ROBERT BOSCH", rut: "96.853.390-8", lineaPactada: 50_000_000 },
   { id: "jireh", nombre: "DUCTOS JIREH", rut: "77.215.425-9", lineaPactada: 30_000_000 },
+  { id: "dimaco", nombre: "DIMACO", rut: "93.072.000-3", lineaPactada: 40_000_000 },
 ];
