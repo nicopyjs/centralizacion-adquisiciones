@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       if (!rut || !documento || !fecha) {
         return NextResponse.json({ error: "Faltan datos del comprobante." }, { status: 400 });
       }
-      const c = await comprobanteDeFactura(rut, documento, fecha);
+      const c = await comprobanteDeFactura(rut, documento, fecha, (q.get("tipodoc") ?? "").trim());
       if (!c) {
         return NextResponse.json(
           { error: "No encontré el comprobante contable de esa factura." },

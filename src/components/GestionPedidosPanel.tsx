@@ -5000,7 +5000,7 @@ function DialogoDetalleOC({
                                 onClick={() =>
                                   setComprobante({
                                     titulo: `${d.tipo} ${d.numero}`,
-                                    consulta: `rut=${encodeURIComponent(d.rutProveedor)}&documento=${encodeURIComponent(d.numero)}&fecha=${encodeURIComponent(d.fecha)}`,
+                                    consulta: `rut=${encodeURIComponent(d.rutProveedor)}&documento=${encodeURIComponent(d.numero)}&fecha=${encodeURIComponent(d.fecha)}&tipodoc=${encodeURIComponent(d.tipo)}`,
                                   })
                                 }
                                 title="Ver comprobante contable"
