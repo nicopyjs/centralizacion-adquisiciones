@@ -192,10 +192,10 @@ export default function GestionComercialProveedoresPanel() {
                               <table className="w-full text-xs">
                                 <thead className="text-left text-muted-foreground">
                                   <tr>
-                                    <th className="py-1">OC</th>
-                                    <th>Fecha OC</th>
-                                    <th>CN</th>
-                                    <th>Estado</th>
+                                    <th className="py-1 pr-6">OC</th>
+                                    <th className="pr-8">Fecha OC</th>
+                                    <th className="px-6 text-center">Centro de Negocio</th>
+                                    <th className="pl-6">Estado</th>
                                     <th className="text-right">Total</th>
                                     <th className="text-right">Facturado</th>
                                     <th className="text-right">Sin facturar</th>
@@ -204,10 +204,10 @@ export default function GestionComercialProveedoresPanel() {
                                 <tbody>
                                   {p.ocs.map((o) => (
                                     <tr key={o.numero} className="border-t border-border">
-                                      <td className="py-1 font-semibold tabular-nums">{o.numero}</td>
-                                      <td className="tabular-nums">{fecha(o.fecha)}</td>
-                                      <td className="font-mono text-[11px]">{o.centro || "—"}</td>
-                                      <td>{o.estado}</td>
+                                      <td className="py-1 pr-6 font-semibold tabular-nums">{o.numero}</td>
+                                      <td className="pr-8 tabular-nums">{fecha(o.fecha)}</td>
+                                      <td className="px-6 text-center">{o.centro || "—"}</td>
+                                      <td className="pl-6">{o.estado}</td>
                                       <td className="text-right tabular-nums">{clp(o.total)}</td>
                                       <td className="text-right tabular-nums">{clp(o.facturado)}</td>
                                       <td className="text-right font-semibold tabular-nums">{clp(o.pendiente)}</td>
