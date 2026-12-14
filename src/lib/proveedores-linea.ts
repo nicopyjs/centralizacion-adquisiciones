@@ -1,0 +1,15 @@
+/**
+ * Proveedores con línea de crédito. La línea pactada es un acuerdo comercial (no sale de
+ * Defontana): por ahora se edita aquí. Para sumar un proveedor, agregar una fila.
+ */
+export type ProveedorConLinea = {
+  id: string;
+  nombre: string;
+  rut: string;
+  /** CLP */
+  lineaPactada: number;
+};
+
+export const PROVEEDORES_CON_LINEA: ProveedorConLinea[] = [
+  { id: "anwo", nombre: "ANWO", rut: "99.574.860-6", lineaPactada: 150_000_000 },
+];
