@@ -9,7 +9,6 @@
  *                         hay que pedirla explícitamente.
  */
 
-import { getCentrosNegocio } from "@/lib/centros";
 import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
 
 export type Ambiente = "pruebas" | "produccion";
@@ -2493,7 +2492,7 @@ async function chequesPendientesProveedor(rut: string): Promise<DocPendienteProv
  * facturas pendientes de pago y cheques pendientes (cuenta «Cheques por pagar»).
  * Cada parte falla por separado y se informa en `avisos`.
  */
-export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
+export async function lineaDeProveedor(rut: string, nombresCentro: Map<string, string> = new Map()): Promise<LineaProveedor> {
   const res: LineaProveedor = {
     rut,
     ocsSinConsumir: null,
@@ -2552,12 +2551,6 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
         }
         res.condicionPago = Array.from(cuentas.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 
-        let nombresCentro = new Map<string, string>();
-        try {
-          nombresCentro = new Map((await getCentrosNegocio()).map((c) => [c.codigo, c.descripcion]));
-        } catch {
-          // sin catálogo: se muestra el código
-        }
         const esViva = (st: string) => ESTADOS_OC_VIVAS.includes((st ?? "").trim().toLowerCase());
         // Se leen los documentos de todas las OC (salvo las Ingresadas, que aún no se facturan):
         // sirven para lo facturado de las vivas y para saber a qué OC pertenece cada factura.
