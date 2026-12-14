@@ -1086,7 +1086,9 @@ export async function comprobanteDeFactura(
   // posterior (o raramente anterior) a la de emisión: se parte por el día de
   // emisión y se amplía la ventana hasta encontrarla.
   const ventanas: [number, number][] = [[0, 0], [1, 7], [-3, -1], [8, 30], [31, 75]];
+  let listadoCaido = false;
   for (const [desde, hasta] of ventanas) {
+    if (listadoCaido) break;
     for (let pagina = 0; pagina < 12; pagina++) {
       const l = await llamar<{
         data?: {
@@ -1099,10 +1101,17 @@ export async function comprobanteDeFactura(
             fiscalYear?: string | number;
           }[];
           recordsTotal?: number;
+          error?: string | null;
         } | null;
       }>(
         `/api/Purchase/List?StartDate=${iso(desde)}T00:00:00.000Z&FinishDate=${iso(hasta)}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
       );
+      if (l.data?.error) {
+        // Defontana responde success pero con el servicio de facturación caído:
+        // el listado viene vacío sin que la factura deje de existir.
+        listadoCaido = true;
+        break;
+      }
       const filas = l.data?.data ?? [];
       const m = filas.find(
         (f) =>
@@ -1113,6 +1122,60 @@ export async function comprobanteDeFactura(
         return { tipo: m.voucherTypeId, numero: Number(m.voucherNumber), anio: Number(m.fiscalYear) || Number(dia.slice(0, 4)) };
       }
       if (filas.length === 0 || (pagina + 1) * 100 >= (l.data?.recordsTotal ?? filas.length)) break;
+    }
+  }
+  return comprobanteDeFacturaPorContabilidad(rutProveedor, numeroDoc, dia);
+}
+
+/**
+ * Respaldo cuando Purchase/List no sirve (su servicio de facturación electrónica
+ * cae a ratos): se recorren los comprobantes de compra (Cpra_*) desde la emisión
+ * y se busca el que tiene una línea del proveedor con ese N° de documento.
+ */
+async function comprobanteDeFacturaPorContabilidad(
+  rut: string,
+  numeroDoc: string,
+  dia: string
+): Promise<{ tipo: string; numero: number; anio: number } | null> {
+  const inicio = Date.now();
+  const numero = numeroDoc.replace(/\.0$/, "").trim();
+  const base = new Date(`${dia}T12:00:00Z`).getTime();
+  const iso = (d: number) => new Date(base + d * 864e5).toISOString().slice(0, 10);
+  const lista: { voucherType: string; number: number; fiscalYear: number }[] = [];
+  for (let p = 0; p < 12; p += 4) {
+    const paginas = await Promise.all(
+      [0, 1, 2, 3].map((k) =>
+        llamar<{ items?: { voucherType?: string; number?: number; fiscalYear?: number }[] }>(
+          `/api/Accounting/GetVoucherList?FromDate=${iso(-3)}&ToDate=${iso(14)}&ItemsPerPage=100&Page=${p + k}`
+        ).catch(() => ({ items: [] }))
+      )
+    );
+    let ultima = false;
+    for (const r of paginas) {
+      const it = r.items ?? [];
+      for (const v of it) {
+        if (v.voucherType?.startsWith("Cpra_") && v.number) {
+          lista.push({ voucherType: v.voucherType, number: v.number, fiscalYear: Number(v.fiscalYear) });
+        }
+      }
+      if (it.length < 100) ultima = true;
+    }
+    if (ultima) break;
+  }
+  for (let i = 0; i < lista.length; i += 12) {
+    if (Date.now() - inicio > 45_000) break;
+    const lote = await Promise.all(
+      lista.slice(i, i + 12).map((v) =>
+        llamar<VoucherCrudo>(
+          `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(v.voucherType)}&Number=${v.number}&FiscalYear=${v.fiscalYear}&Isopening=false`
+        ).catch(() => null)
+      )
+    );
+    for (let k = 0; k < lote.length; k++) {
+      if ((lote[k]?.detail ?? []).some((l) => esDoc(l, rut, numero))) {
+        const v = lista[i + k];
+        return { tipo: v.voucherType, numero: v.number, anio: v.fiscalYear || Number(dia.slice(0, 4)) };
+      }
     }
   }
   return null;
