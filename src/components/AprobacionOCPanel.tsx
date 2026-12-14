@@ -170,9 +170,9 @@ export default function AprobacionOCPanel() {
             type="button"
             onClick={() => alternar(oc.numero)}
             aria-expanded={abiertas.has(oc.numero)}
-            className="flex w-full flex-wrap items-start justify-between gap-3 text-left"
+            className="flex w-full items-start justify-between gap-4 text-left"
           >
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h2 className="text-base font-extrabold text-primary">
                 OC {oc.numero} · {oc.proveedor || "Proveedor"}
               </h2>
@@ -183,7 +183,7 @@ export default function AprobacionOCPanel() {
                 {oc.area} · {oc.centro || "sin centro"} · emitida {oc.fecha}
               </p>
             </div>
-            <div className="flex items-start gap-3">
+            <div className="flex shrink-0 items-start gap-3">
               <div className="text-right">
                 {Object.keys(oc.consultas).length > 0 && (
                   <span className="mb-1 inline-block rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
