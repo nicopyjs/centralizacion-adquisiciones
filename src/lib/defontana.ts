@@ -2282,6 +2282,8 @@ export type DocPendienteProveedor = {
   esCheque: boolean;
   /** N° de la OC a la que está asociada la factura (si se encontró). */
   oc?: string;
+  /** Nombre del centro de negocio de la(s) OC asociada(s). */
+  centro?: string;
 };
 
 export type OCSinConsumir = {
@@ -2505,6 +2507,7 @@ export async function lineaDeProveedor(rut: string, nombresCentro: Map<string, s
   };
 
   const ocDeFactura = new Map<string, string>();
+  const centroDeOC = new Map<string, string>();
   await Promise.all([
     (async () => {
       try {
@@ -2571,6 +2574,8 @@ export async function lineaDeProveedor(rut: string, nombresCentro: Map<string, s
                     ocDeFactura.set(n, previo && !previo.split(", ").includes(String(o.number)) ? `${previo}, ${o.number}` : previo ?? String(o.number));
                   }
                 }
+                const codCentro = (o.businessCenterId ?? "").trim();
+                centroDeOC.set(String(o.number), nombresCentro.get(codCentro) ?? codCentro);
                 if (!esViva(o.status)) return null;
                 const facturado = (d.documents ?? []).reduce((a, x) => {
                   const t = Math.abs(Number(x.total) || 0);
@@ -2595,6 +2600,11 @@ export async function lineaDeProveedor(rut: string, nombresCentro: Map<string, s
       }
     })(),
   ]);
-  for (const d of res.documentos) if (!d.esCheque) d.oc = ocDeFactura.get(d.numero);
+  for (const d of res.documentos) {
+    if (d.esCheque) continue;
+    d.oc = ocDeFactura.get(d.numero);
+    const centros = (d.oc ?? "").split(", ").map((n) => centroDeOC.get(n)).filter((c): c is string => !!c);
+    d.centro = Array.from(new Set(centros)).join(", ") || undefined;
+  }
   return res;
 }

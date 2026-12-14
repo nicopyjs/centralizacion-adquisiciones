@@ -10,6 +10,7 @@ type DocPendiente = {
   vence: string;
   esCheque: boolean;
   oc?: string;
+  centro?: string;
 };
 type OCSinConsumir = { numero: number; fecha: string; centro: string; estado: string; total: number; facturado: number; pendiente: number };
 type Proveedor = {
@@ -183,7 +184,7 @@ export default function GestionComercialProveedoresPanel() {
                   {abierto?.id === p.id && (
                     <tr>
                       <td colSpan={8} className="bg-muted/40 px-4 py-3">
-                        <div className="max-w-3xl">
+                        <div className="max-w-5xl">
                           {abierto.col === "oc" ? (
                             <>
                               <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
@@ -195,22 +196,22 @@ export default function GestionComercialProveedoresPanel() {
                                     <th className="py-1 pr-6">OC</th>
                                     <th className="pr-8">Fecha OC</th>
                                     <th className="px-6 text-center">Centro de Negocio</th>
-                                    <th className="pl-6">Estado</th>
-                                    <th className="text-right">Total</th>
-                                    <th className="text-right">Facturado</th>
-                                    <th className="text-right">Sin facturar</th>
+                                    <th className="pl-6 pr-6">Estado</th>
+                                    <th className="pl-6 text-right">Total</th>
+                                    <th className="pl-6 text-right">Facturado</th>
+                                    <th className="pl-6 text-right">Sin facturar</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {p.ocs.map((o) => (
                                     <tr key={o.numero} className="border-t border-border">
                                       <td className="py-1 pr-6 font-semibold tabular-nums">{o.numero}</td>
-                                      <td className="pr-8 tabular-nums">{fecha(o.fecha)}</td>
-                                      <td className="px-6 text-center">{o.centro || "—"}</td>
-                                      <td className="pl-6">{o.estado}</td>
-                                      <td className="text-right tabular-nums">{clp(o.total)}</td>
-                                      <td className="text-right tabular-nums">{clp(o.facturado)}</td>
-                                      <td className="text-right font-semibold tabular-nums">{clp(o.pendiente)}</td>
+                                      <td className="whitespace-nowrap pr-8 tabular-nums">{fecha(o.fecha)}</td>
+                                      <td className="px-6">{o.centro || "—"}</td>
+                                      <td className="whitespace-nowrap pl-6 pr-6">{o.estado}</td>
+                                      <td className="whitespace-nowrap pl-6 text-right tabular-nums">{clp(o.total)}</td>
+                                      <td className="whitespace-nowrap pl-6 text-right tabular-nums">{clp(o.facturado)}</td>
+                                      <td className="whitespace-nowrap pl-6 text-right font-semibold tabular-nums">{clp(o.pendiente)}</td>
                                     </tr>
                                   ))}
                                   {p.ocs.length === 0 && (
@@ -227,9 +228,9 @@ export default function GestionComercialProveedoresPanel() {
                                       <td className="py-1.5" colSpan={4}>
                                         Total
                                       </td>
-                                      <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.total, 0))}</td>
-                                      <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.facturado, 0))}</td>
-                                      <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.pendiente, 0))}</td>
+                                      <td className="whitespace-nowrap pl-6 text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.total, 0))}</td>
+                                      <td className="whitespace-nowrap pl-6 text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.facturado, 0))}</td>
+                                      <td className="whitespace-nowrap pl-6 text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.pendiente, 0))}</td>
                                     </tr>
                                   </tfoot>
                                 )}
@@ -253,8 +254,9 @@ export default function GestionComercialProveedoresPanel() {
                                     <thead className="text-left text-muted-foreground">
                                       <tr>
                                         <th className="py-1">Documento</th>
-                                        {!esCh && <th>OC asociada</th>}
-                                        <th>Vence</th>
+                                        {!esCh && <th className="pr-6">OC asociada</th>}
+                                        {!esCh && <th className="px-4 text-center">Centro de Negocio</th>}
+                                        <th className="pr-6">Vence</th>
                                         <th className="text-right">Saldo</th>
                                       </tr>
                                     </thead>
@@ -264,8 +266,9 @@ export default function GestionComercialProveedoresPanel() {
                                           <td className="py-1 font-semibold tabular-nums">
                                             {d.tipo} {d.numero}
                                           </td>
-                                          {!esCh && <td className="tabular-nums">{d.oc ?? "—"}</td>}
-                                          <td className={d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}>
+                                          {!esCh && <td className="pr-6 tabular-nums">{d.oc ?? "—"}</td>}
+                                          {!esCh && <td className="px-4">{d.centro ?? "—"}</td>}
+                                          <td className={`whitespace-nowrap pr-6 ${d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}`}>
                                             {fecha(d.vence)}
                                             {d.vence && d.vence < hoy && d.monto > 0 ? " · vencido" : ""}
                                           </td>
@@ -276,7 +279,7 @@ export default function GestionComercialProveedoresPanel() {
                                       ))}
                                       {docs.length === 0 && (
                                         <tr>
-                                          <td colSpan={4} className="py-2 text-muted-foreground">
+                                          <td colSpan={5} className="py-2 text-muted-foreground">
                                             Sin documentos pendientes.
                                           </td>
                                         </tr>
@@ -285,7 +288,7 @@ export default function GestionComercialProveedoresPanel() {
                                     {docs.length > 0 && (
                                       <tfoot>
                                         <tr className="border-t-2 border-foreground/40 font-extrabold">
-                                          <td className="py-1.5" colSpan={esCh ? 2 : 3}>
+                                          <td className="py-1.5" colSpan={esCh ? 2 : 4}>
                                             Total
                                           </td>
                                           <td className="text-right tabular-nums">{clp(total)}</td>
