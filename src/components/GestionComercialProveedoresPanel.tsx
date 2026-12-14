@@ -9,6 +9,7 @@ type DocPendiente = {
   monto: number;
   vence: string;
   esCheque: boolean;
+  oc?: string;
 };
 type OCSinConsumir = { numero: number; fecha: string; centro: string; estado: string; total: number; facturado: number; pendiente: number };
 type Proveedor = {
@@ -252,6 +253,7 @@ export default function GestionComercialProveedoresPanel() {
                                     <thead className="text-left text-muted-foreground">
                                       <tr>
                                         <th className="py-1">Documento</th>
+                                        {!esCh && <th>OC asociada</th>}
                                         <th>Vence</th>
                                         <th className="text-right">Saldo</th>
                                       </tr>
@@ -262,6 +264,7 @@ export default function GestionComercialProveedoresPanel() {
                                           <td className="py-1 font-semibold tabular-nums">
                                             {d.tipo} {d.numero}
                                           </td>
+                                          {!esCh && <td className="tabular-nums">{d.oc ?? "—"}</td>}
                                           <td className={d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}>
                                             {fecha(d.vence)}
                                             {d.vence && d.vence < hoy && d.monto > 0 ? " · vencido" : ""}
@@ -273,7 +276,7 @@ export default function GestionComercialProveedoresPanel() {
                                       ))}
                                       {docs.length === 0 && (
                                         <tr>
-                                          <td colSpan={3} className="py-2 text-muted-foreground">
+                                          <td colSpan={4} className="py-2 text-muted-foreground">
                                             Sin documentos pendientes.
                                           </td>
                                         </tr>
@@ -282,7 +285,7 @@ export default function GestionComercialProveedoresPanel() {
                                     {docs.length > 0 && (
                                       <tfoot>
                                         <tr className="border-t-2 border-foreground/40 font-extrabold">
-                                          <td className="py-1.5" colSpan={2}>
+                                          <td className="py-1.5" colSpan={esCh ? 2 : 3}>
                                             Total
                                           </td>
                                           <td className="text-right tabular-nums">{clp(total)}</td>

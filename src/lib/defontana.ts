@@ -9,6 +9,7 @@
  *                         hay que pedirla explícitamente.
  */
 
+import { getCentrosNegocio } from "@/lib/centros";
 import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
 
 export type Ambiente = "pruebas" | "produccion";
@@ -2280,6 +2281,8 @@ export type DocPendienteProveedor = {
   /** "YYYY-MM-DD" del vencimiento más próximo de lo que se debe. */
   vence: string;
   esCheque: boolean;
+  /** N° de la OC a la que está asociada la factura (si se encontró). */
+  oc?: string;
 };
 
 export type OCSinConsumir = {
@@ -2502,6 +2505,7 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
     avisos: [],
   };
 
+  const ocDeFactura = new Map<string, string>();
   await Promise.all([
     (async () => {
       try {
@@ -2548,24 +2552,42 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
         }
         res.condicionPago = Array.from(cuentas.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 
-        const vivas = todas.filter((o) => ESTADOS_OC_VIVAS.includes((o.status ?? "").trim().toLowerCase()));
+        let nombresCentro = new Map<string, string>();
+        try {
+          nombresCentro = new Map((await getCentrosNegocio()).map((c) => [c.codigo, c.descripcion]));
+        } catch {
+          // sin catálogo: se muestra el código
+        }
+        const esViva = (st: string) => ESTADOS_OC_VIVAS.includes((st ?? "").trim().toLowerCase());
+        // Se leen los documentos de todas las OC (salvo las Ingresadas, que aún no se facturan):
+        // sirven para lo facturado de las vivas y para saber a qué OC pertenece cada factura.
+        const aLeer = todas.filter((o) => (o.status ?? "").trim().toLowerCase() !== "ingresado");
         const ocs: OCSinConsumir[] = [];
         let fallaron = 0;
-        for (let i = 0; i < vivas.length; i += 8) {
+        for (let i = 0; i < aLeer.length; i += 8) {
           const lote = await Promise.all(
-            vivas.slice(i, i + 8).map(async (o) => {
+            aLeer.slice(i, i + 8).map(async (o) => {
               try {
-                const d = await llamar<{ documents?: { documentType?: string; total?: number | string }[] }>(
+                const d = await llamar<{ documents?: { documentType?: string; documentNumber?: number | string; total?: number | string }[] }>(
                   `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${o.number}`
                 );
+                for (const x of d.documents ?? []) {
+                  const n = String(x.documentNumber ?? "").replace(/\.0$/, "");
+                  if (n && !/^NC|nota de cr/i.test(x.documentType ?? "")) {
+                    const previo = ocDeFactura.get(n);
+                    ocDeFactura.set(n, previo && !previo.split(", ").includes(String(o.number)) ? `${previo}, ${o.number}` : previo ?? String(o.number));
+                  }
+                }
+                if (!esViva(o.status)) return null;
                 const facturado = (d.documents ?? []).reduce((a, x) => {
                   const t = Math.abs(Number(x.total) || 0);
                   return a + (/^NC|nota de cr/i.test(x.documentType ?? "") ? -t : t);
                 }, 0);
                 const total = soloEnteros(o.totalLocalCurrency);
-                return { numero: o.number, fecha: (o.emissionDate ?? "").slice(0, 10), centro: (o.businessCenterId ?? "").trim(), estado: o.status, total, facturado, pendiente: Math.max(0, total - facturado) };
+                const cod = (o.businessCenterId ?? "").trim();
+                return { numero: o.number, fecha: (o.emissionDate ?? "").slice(0, 10), centro: nombresCentro.get(cod) ?? cod, estado: o.status, total, facturado, pendiente: Math.max(0, total - facturado) };
               } catch {
-                fallaron++;
+                if (esViva(o.status)) fallaron++;
                 return null;
               }
             })
@@ -2580,5 +2602,6 @@ export async function lineaDeProveedor(rut: string): Promise<LineaProveedor> {
       }
     })(),
   ]);
+  for (const d of res.documentos) if (!d.esCheque) d.oc = ocDeFactura.get(d.numero);
   return res;
 }
