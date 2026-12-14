@@ -42,7 +42,7 @@ export default function GestionComercialProveedoresPanel() {
   const [datos, setDatos] = useState<Proveedor[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
-  const [abierto, setAbierto] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean) => {
     setCargando(true);
@@ -121,25 +121,31 @@ export default function GestionComercialProveedoresPanel() {
               const pct = Math.min(100, Math.max(0, (usada / p.lineaPactada) * 100));
               const color = pct >= 90 ? "bg-red-600" : pct >= 70 ? "bg-amber-500" : "bg-emerald-600";
               const textoDisp = pct >= 90 ? "text-red-700" : pct >= 70 ? "text-amber-700" : "text-emerald-700";
-              const celda = (v: number | null) => (v === null ? <span className="text-muted-foreground">sin dato</span> : clp(v));
               const hoy = new Date().toISOString().slice(0, 10);
+              const cifra = (v: number | null, col: "factura" | "cheque" | "oc", extra = "") => {
+                if (v === null) return <span className="text-muted-foreground">sin dato</span>;
+                const activo = abierto?.id === p.id && abierto.col === col;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setAbierto(activo ? null : { id: p.id, col })}
+                    title="Clic para ver el detalle"
+                    className={`rounded px-1.5 py-0.5 tabular-nums underline decoration-dotted underline-offset-4 hover:bg-blue-50 hover:text-blue-800 ${activo ? "bg-blue-100 font-bold text-blue-900" : extra}`}
+                  >
+                    {clp(v)} <span className="text-[9px]">{activo ? "▲" : "▼"}</span>
+                  </button>
+                );
+              };
               return (
                 <Fragment key={p.id}>
                   <tr className="align-top">
                     <td className="px-4 py-4">
                       <div className="text-base font-extrabold text-primary">{p.nombre}</div>
                       <div className="text-[11px] text-muted-foreground">{p.rut}</div>
-                      <button
-                        type="button"
-                        onClick={() => setAbierto(abierto === p.id ? null : p.id)}
-                        className="mt-1 text-[11px] font-semibold text-blue-700 hover:underline"
-                      >
-                        {abierto === p.id ? "Ocultar detalle" : "Ver detalle"}
-                      </button>
                     </td>
                     <td className="px-4 py-4 text-right font-semibold tabular-nums">{clp(p.lineaPactada)}</td>
-                    <td className="px-4 py-4 text-right tabular-nums">{celda(p.facturasPendientes)}</td>
-                    <td className="px-4 py-4 text-right tabular-nums">{celda(p.chequesPendientes)}</td>
+                    <td className="px-4 py-4 text-right tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
+                    <td className="px-4 py-4 text-right tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
                     <td className="px-4 py-4 text-right">
                       <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
                       <div className="mt-1.5 ml-auto h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
@@ -149,8 +155,8 @@ export default function GestionComercialProveedoresPanel() {
                         {pct.toFixed(0)}% usada{completo ? "" : " · incompleto"}
                       </div>
                     </td>
-                    <td className="px-4 py-4 text-right tabular-nums text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
-                      {celda(p.ocsSinConsumir)}
+                    <td className="px-4 py-4 text-right text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
+                      {cifra(p.ocsSinConsumir, "oc", "text-muted-foreground")}
                     </td>
                     <td className="px-4 py-4 text-muted-foreground">{condicionLegible(p.condicionPago)}</td>
                     <td className="px-4 py-4">
@@ -173,99 +179,120 @@ export default function GestionComercialProveedoresPanel() {
                       </td>
                     </tr>
                   )}
-                  {abierto === p.id && (
+                  {abierto?.id === p.id && (
                     <tr>
-                      <td colSpan={8} className="bg-muted/40 px-4 py-4">
-                        <div className="grid gap-6 lg:grid-cols-2">
-                          <div>
-                            <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                              OC vivas sin facturar ({p.ocs.length})
-                            </h3>
-                            <table className="w-full text-xs">
-                              <thead className="text-left text-muted-foreground">
-                                <tr>
-                                  <th className="py-1">OC</th>
-                                  <th>Estado</th>
-                                  <th className="text-right">Total</th>
-                                  <th className="text-right">Facturado</th>
-                                  <th className="text-right">Sin facturar</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {p.ocs.map((o) => (
-                                  <tr key={o.numero} className="border-t border-border">
-                                    <td className="py-1 font-semibold tabular-nums">{o.numero}</td>
-                                    <td>{o.estado}</td>
-                                    <td className="text-right tabular-nums">{clp(o.total)}</td>
-                                    <td className="text-right tabular-nums">{clp(o.facturado)}</td>
-                                    <td className="text-right font-semibold tabular-nums">{clp(o.pendiente)}</td>
-                                  </tr>
-                                ))}
-                                {p.ocs.length === 0 && (
+                      <td colSpan={8} className="bg-muted/40 px-4 py-3">
+                        <div className="max-w-3xl">
+                          {abierto.col === "oc" ? (
+                            <>
+                              <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                                OC vivas sin facturar ({p.ocs.length})
+                              </h3>
+                              <table className="w-full text-xs">
+                                <thead className="text-left text-muted-foreground">
                                   <tr>
-                                    <td colSpan={5} className="py-2 text-muted-foreground">
-                                      Sin OC pendientes de facturar.
-                                    </td>
+                                    <th className="py-1">OC</th>
+                                    <th>Estado</th>
+                                    <th className="text-right">Total</th>
+                                    <th className="text-right">Facturado</th>
+                                    <th className="text-right">Sin facturar</th>
                                   </tr>
+                                </thead>
+                                <tbody>
+                                  {p.ocs.map((o) => (
+                                    <tr key={o.numero} className="border-t border-border">
+                                      <td className="py-1 font-semibold tabular-nums">{o.numero}</td>
+                                      <td>{o.estado}</td>
+                                      <td className="text-right tabular-nums">{clp(o.total)}</td>
+                                      <td className="text-right tabular-nums">{clp(o.facturado)}</td>
+                                      <td className="text-right font-semibold tabular-nums">{clp(o.pendiente)}</td>
+                                    </tr>
+                                  ))}
+                                  {p.ocs.length === 0 && (
+                                    <tr>
+                                      <td colSpan={5} className="py-2 text-muted-foreground">
+                                        Sin OC pendientes de facturar.
+                                      </td>
+                                    </tr>
+                                  )}
+                                </tbody>
+                                {p.ocs.length > 0 && (
+                                  <tfoot>
+                                    <tr className="border-t-2 border-foreground/40 font-extrabold">
+                                      <td className="py-1.5" colSpan={2}>
+                                        Total
+                                      </td>
+                                      <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.total, 0))}</td>
+                                      <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.facturado, 0))}</td>
+                                      <td className="text-right tabular-nums">{clp(p.ocs.reduce((a, o) => a + o.pendiente, 0))}</td>
+                                    </tr>
+                                  </tfoot>
                                 )}
-                              </tbody>
-                            </table>
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                              Cuenta las OC Aprobadas o Recepcionadas (parcial o completa) por lo que aún no tiene factura. Las
-                              Ingresadas (sin aprobar) y las Cerradas no cuentan.
-                            </p>
-                          </div>
-                          <div>
-                            <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                              Facturas y cheques pendientes de pago ({p.documentos.length})
-                            </h3>
-                            <table className="w-full text-xs">
-                              <thead className="text-left text-muted-foreground">
-                                <tr>
-                                  <th className="py-1">Documento</th>
-                                  <th>Tipo</th>
-                                  <th>Vence</th>
-                                  <th className="text-right">Saldo</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {p.documentos.map((d) => (
-                                  <tr key={`${d.cuenta}-${d.tipo}-${d.numero}`} className="border-t border-border">
-                                    <td className="py-1 font-semibold tabular-nums">
-                                      {d.tipo} {d.numero}
-                                    </td>
-                                    <td>
-                                      <span
-                                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                          d.esCheque ? "bg-violet-100 text-violet-800" : "bg-sky-100 text-sky-800"
-                                        }`}
-                                      >
-                                        {d.esCheque ? "Cheque" : "Factura"}
-                                      </span>
-                                    </td>
-                                    <td className={d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}>
-                                      {fecha(d.vence)}
-                                      {d.vence && d.vence < hoy && d.monto > 0 ? " · vencido" : ""}
-                                    </td>
-                                    <td className={`text-right tabular-nums ${d.monto < 0 ? "text-emerald-700" : ""}`}>
-                                      {clp(d.monto)}
-                                    </td>
-                                  </tr>
-                                ))}
-                                {p.documentos.length === 0 && (
-                                  <tr>
-                                    <td colSpan={4} className="py-2 text-muted-foreground">
-                                      Sin documentos pendientes.
-                                    </td>
-                                  </tr>
-                                )}
-                              </tbody>
-                            </table>
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                              Saldo contable por documento en Defontana (cuenta de proveedores y «Cheques por pagar»). Un saldo
-                              negativo es un monto a favor.
-                            </p>
-                          </div>
+                              </table>
+                              <p className="mt-1 text-[11px] text-muted-foreground">
+                                Cuenta las OC Aprobadas o Recepcionadas (parcial o completa) por lo que aún no tiene factura. Las
+                                Ingresadas (sin aprobar) y las Cerradas no cuentan.
+                              </p>
+                            </>
+                          ) : (
+                            (() => {
+                              const esCh = abierto.col === "cheque";
+                              const docs = p.documentos.filter((d) => d.esCheque === esCh);
+                              const total = docs.reduce((a, d) => a + d.monto, 0);
+                              return (
+                                <>
+                                  <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                                    {esCh ? "Cheques por pagar" : "Facturas pendientes de pago"} ({docs.length})
+                                  </h3>
+                                  <table className="w-full text-xs">
+                                    <thead className="text-left text-muted-foreground">
+                                      <tr>
+                                        <th className="py-1">Documento</th>
+                                        <th>Vence</th>
+                                        <th className="text-right">Saldo</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {docs.map((d) => (
+                                        <tr key={`${d.cuenta}-${d.tipo}-${d.numero}`} className="border-t border-border">
+                                          <td className="py-1 font-semibold tabular-nums">
+                                            {d.tipo} {d.numero}
+                                          </td>
+                                          <td className={d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}>
+                                            {fecha(d.vence)}
+                                            {d.vence && d.vence < hoy && d.monto > 0 ? " · vencido" : ""}
+                                          </td>
+                                          <td className={`text-right tabular-nums ${d.monto < 0 ? "text-emerald-700" : ""}`}>
+                                            {clp(d.monto)}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                      {docs.length === 0 && (
+                                        <tr>
+                                          <td colSpan={3} className="py-2 text-muted-foreground">
+                                            Sin documentos pendientes.
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </tbody>
+                                    {docs.length > 0 && (
+                                      <tfoot>
+                                        <tr className="border-t-2 border-foreground/40 font-extrabold">
+                                          <td className="py-1.5" colSpan={2}>
+                                            Total
+                                          </td>
+                                          <td className="text-right tabular-nums">{clp(total)}</td>
+                                        </tr>
+                                      </tfoot>
+                                    )}
+                                  </table>
+                                  <p className="mt-1 text-[11px] text-muted-foreground">
+                                    Saldo contable por documento en Defontana. Un saldo negativo es un monto a favor.
+                                  </p>
+                                </>
+                              );
+                            })()
+                          )}
                         </div>
                       </td>
                     </tr>
