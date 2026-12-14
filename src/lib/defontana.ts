@@ -1078,32 +1078,42 @@ export async function comprobanteDeFactura(
   const dia = fecha.slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
   const limpio = (s: string) => s.replace(/\.0$/, "").trim();
-  for (let pagina = 0; pagina < 5; pagina++) {
-    const l = await llamar<{
-      data?: {
+  const rutNorm = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
+  const buscado = rutNorm(rutProveedor);
+  const base = new Date(`${dia}T00:00:00Z`).getTime();
+  const iso = (dias: number) => new Date(base + dias * 864e5).toISOString().slice(0, 10);
+  // Purchase/List filtra por la fecha en que se registró la factura, que puede ser
+  // posterior (o raramente anterior) a la de emisión: se parte por el día de
+  // emisión y se amplía la ventana hasta encontrarla.
+  const ventanas: [number, number][] = [[0, 0], [1, 7], [-3, -1], [8, 30], [31, 75]];
+  for (const [desde, hasta] of ventanas) {
+    for (let pagina = 0; pagina < 12; pagina++) {
+      const l = await llamar<{
         data?: {
-          providerLegalCode?: string;
-          providerId?: string;
-          documentNumber?: string | number;
-          voucherTypeId?: string;
-          voucherNumber?: number | string;
-          fiscalYear?: string | number;
-        }[];
-        recordsTotal?: number;
-      } | null;
-    }>(
-      `/api/Purchase/List?StartDate=${dia}T00:00:00.000Z&FinishDate=${dia}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
-    );
-    const filas = l.data?.data ?? [];
-    const m = filas.find(
-      (f) =>
-        limpio(String(f.documentNumber ?? "")) === limpio(numeroDoc) &&
-        (f.providerLegalCode === rutProveedor || f.providerId === rutProveedor)
-    );
-    if (m?.voucherTypeId && Number(m.voucherNumber)) {
-      return { tipo: m.voucherTypeId, numero: Number(m.voucherNumber), anio: Number(m.fiscalYear) || Number(dia.slice(0, 4)) };
+          data?: {
+            providerLegalCode?: string;
+            providerId?: string;
+            documentNumber?: string | number;
+            voucherTypeId?: string;
+            voucherNumber?: number | string;
+            fiscalYear?: string | number;
+          }[];
+          recordsTotal?: number;
+        } | null;
+      }>(
+        `/api/Purchase/List?StartDate=${iso(desde)}T00:00:00.000Z&FinishDate=${iso(hasta)}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=0`
+      );
+      const filas = l.data?.data ?? [];
+      const m = filas.find(
+        (f) =>
+          limpio(String(f.documentNumber ?? "")) === limpio(numeroDoc) &&
+          (rutNorm(f.providerLegalCode ?? "") === buscado || rutNorm(f.providerId ?? "") === buscado)
+      );
+      if (m?.voucherTypeId && Number(m.voucherNumber)) {
+        return { tipo: m.voucherTypeId, numero: Number(m.voucherNumber), anio: Number(m.fiscalYear) || Number(dia.slice(0, 4)) };
+      }
+      if (filas.length === 0 || (pagina + 1) * 100 >= (l.data?.recordsTotal ?? filas.length)) break;
     }
-    if ((pagina + 1) * 100 >= (l.data?.recordsTotal ?? filas.length)) break;
   }
   return null;
 }

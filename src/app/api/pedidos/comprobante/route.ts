@@ -9,6 +9,8 @@ import { comprobanteContable, comprobanteDeFactura } from "@/lib/defontana";
  * GET ?tipo=INV_PE_CD&numero=292&anio=2026           (parte de entrada: ya se conoce el comprobante)
  * GET ?rut=99.574.860-6&documento=1947122&fecha=2026-11-27   (factura: se busca su comprobante)
  */
+export const maxDuration = 60;
+
 export async function GET(request: Request) {
   if (!(await haySesion())) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
