@@ -66,7 +66,8 @@ export default function GestionComercialProveedoresPanel() {
     try {
       const r = await fetch(`/api/proveedores/linea${refrescar ? "?refrescar=1" : ""}`, { cache: "no-store" });
       if (r.status === 401) {
-        window.location.reload();
+        // Sin recargar (así se creaba un bucle): se avisa y se deja volver a entrar.
+        if (!silencioso) setError("Tu sesión no tiene acceso a esta página. Cierra sesión y entra de nuevo como Adquisiciones.");
         return false;
       }
       const d = await r.json();
@@ -109,7 +110,7 @@ export default function GestionComercialProveedoresPanel() {
       setBuscando(true);
       try {
         const r = await fetch(`/api/proveedores/buscar?q=${encodeURIComponent(q)}`, { signal: ctl.signal, cache: "no-store" });
-        if (r.status === 401) return void window.location.reload();
+        if (r.status === 401) return;
         const d = await r.json();
         setSugerencias(r.ok ? d.proveedores : []);
       } catch {
@@ -132,7 +133,7 @@ export default function GestionComercialProveedoresPanel() {
     setCalculandoElegido(s.nombre);
     try {
       const r = await fetch(`/api/proveedores/linea?rut=${encodeURIComponent(s.rut)}`, { cache: "no-store" });
-      if (r.status === 401) return void window.location.reload();
+      if (r.status === 401) throw new Error("Tu sesión no tiene acceso. Cierra sesión y entra de nuevo.");
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "No se pudo calcular este proveedor.");
       setElegido(d.proveedores[0]);

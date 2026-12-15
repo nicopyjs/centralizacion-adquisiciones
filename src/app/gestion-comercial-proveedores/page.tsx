@@ -1,3 +1,9 @@
+import { redirect } from "next/navigation";
+import CambiarVistaAdmin from "@/components/CambiarVistaAdmin";
+import LoginGestion from "@/components/LoginGestion";
+import { getPerfil } from "@/lib/auth";
+import { getGoogleEmail } from "@/lib/google-oauth";
+import { perfilDeEmail } from "@/lib/usuarios";
 import GestionComercialProveedoresPanel from "@/components/GestionComercialProveedoresPanel";
 
 export const metadata = {
@@ -6,7 +12,22 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function GestionComercialProveedoresPage() {
+export default async function GestionComercialProveedoresPage() {
+  // Igual que Gestión de Pedidos: solo la sesión de Adquisiciones. Sin esto la página abría
+  // igual, la API respondía 401 y el panel se recargaba en bucle.
+  const perfil = await getPerfil();
+  if (!perfil) {
+    return (
+      <div className="py-8">
+        <LoginGestion />
+      </div>
+    );
+  }
+  if (perfil !== "adquisiciones") {
+    const admin = (await perfilDeEmail(await getGoogleEmail()))?.admin ?? false;
+    if (admin) return <CambiarVistaAdmin destino="adquisiciones" />;
+    redirect("/mis-pedidos");
+  }
   return (
     <div className="mx-auto w-full max-w-[1800px]">
       <header className="mb-4">
