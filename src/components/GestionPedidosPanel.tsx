@@ -6573,6 +6573,22 @@ function Detalle({
   const ocsAsociadas = Array.from(
     new Set(pedido.items.map((i) => i.ocAsociada).filter(Boolean))
   ).sort();
+  // Filtro y orden de los artículos del pedido por su OC (solo cambia lo que se ve).
+  const [filtroOCArt, setFiltroOCArt] = useState<string>("");
+  const [ordenarPorOC, setOrdenarPorOC] = useState(false);
+  const itemsMostrados = (() => {
+    let lista = pedido.items;
+    if (filtroOCArt === "__sin") lista = lista.filter((it) => !it.ocAsociada);
+    else if (filtroOCArt) lista = lista.filter((it) => it.ocAsociada === filtroOCArt);
+    if (ordenarPorOC) {
+      lista = [...lista].sort((x, y) => {
+        if (!x.ocAsociada !== !y.ocAsociada) return x.ocAsociada ? -1 : 1; // sin OC al final
+        return x.ocAsociada.localeCompare(y.ocAsociada, undefined, { numeric: true }) || x.fila - y.fila;
+      });
+    }
+    return lista;
+  })();
+  const cantSinOC = pedido.items.filter((it) => !it.anulado && !it.ocAsociada).length;
   const ocsClave = ocsAsociadas.join(",");
   useEffect(() => {
     if (!ocsClave) return;
@@ -7168,6 +7184,41 @@ function Detalle({
         />
       )}
 
+      {pedido.items.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs">
+          <label className="flex items-center gap-1.5 font-semibold text-muted-foreground">
+            Ver artículos
+            <select
+              value={filtroOCArt}
+              onChange={(e) => setFiltroOCArt(e.target.value)}
+              className="h-8 rounded-lg border border-border bg-card px-2 text-xs font-semibold text-foreground"
+            >
+              <option value="">Todos ({pedido.items.length})</option>
+              <option value="__sin">Sin OC ({cantSinOC})</option>
+              {ocsAsociadas.map((n) => (
+                <option key={n} value={n}>
+                  OC {n} ({pedido.items.filter((it) => it.ocAsociada === n).length})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex cursor-pointer items-center gap-1.5 font-semibold text-muted-foreground">
+            <input
+              type="checkbox"
+              className="h-4 w-4 cursor-pointer accent-accent"
+              checked={ordenarPorOC}
+              onChange={(e) => setOrdenarPorOC(e.target.checked)}
+            />
+            Ordenar por OC
+          </label>
+          {(filtroOCArt || ordenarPorOC) && (
+            <span className="text-muted-foreground">
+              Mostrando {itemsMostrados.length} de {pedido.items.length}
+            </span>
+          )}
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="tabla-articulos w-full border-collapse text-sm max-lg:block lg:min-w-[1240px]">
           <thead className="max-lg:hidden">
@@ -7195,7 +7246,7 @@ function Detalle({
             </tr>
           </thead>
           <tbody className="max-lg:block">
-            {pedido.items.map((it) => {
+            {itemsMostrados.map((it) => {
               const edicion = ediciones[it.fila] ?? lineaEditDesdeItem(it);
               const sucia = tieneCambios(it, ediciones[it.fila]);
               const recNum =
