@@ -220,9 +220,9 @@ export default function GestionComercialProveedoresPanel() {
             <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground">
               <th className="px-4 py-3">Proveedor</th>
               <th className="px-4 py-3 text-center">Línea pactada</th>
-              <th className="px-4 py-3 text-center">Factura pendiente de pago</th>
-              <th className="px-4 py-3 text-center">Cheque por pagar</th>
-              <th className="px-4 py-3 text-center">Tarjeta de crédito por pagar</th>
+              <th className="px-4 py-3 text-center">Facturas</th>
+              <th className="px-4 py-3 text-center">Cheques</th>
+              <th className="px-4 py-3 text-center">Tarjeta de crédito</th>
               <th className="px-4 py-3 text-center">Anticipos</th>
               <th className="px-4 py-3 text-center">Línea disponible</th>
               <th className="px-4 py-3 text-center">OCs sin consumir</th>
