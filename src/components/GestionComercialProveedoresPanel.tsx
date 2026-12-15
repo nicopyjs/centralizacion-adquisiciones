@@ -22,6 +22,7 @@ type Proveedor = {
   facturasPendientes: number | null;
   chequesPendientes: number | null;
   anticipos?: number | null;
+  anticiposDetalle?: { tipo: string; numero: string; monto: number; comprobante: string; fecha: string }[];
   ocs: OCSinConsumir[];
   documentos: DocPendiente[];
   condicionPago: string;
@@ -46,7 +47,7 @@ export default function GestionComercialProveedoresPanel() {
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [actualizando, setActualizando] = useState(false);
-  const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" } | null>(null);
+  const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
     if (!silencioso) setCargando(true);
@@ -143,7 +144,7 @@ export default function GestionComercialProveedoresPanel() {
               const color = pct >= 90 ? "bg-red-600" : pct >= 70 ? "bg-amber-500" : "bg-emerald-600";
               const textoDisp = pct >= 90 ? "text-red-700" : pct >= 70 ? "text-amber-700" : "text-emerald-700";
               const hoy = new Date().toISOString().slice(0, 10);
-              const cifra = (v: number | null, col: "factura" | "cheque" | "oc", extra = "") => {
+              const cifra = (v: number | null, col: "factura" | "cheque" | "oc" | "anticipo", extra = "") => {
                 if (v === null) return <span className="text-muted-foreground">sin dato</span>;
                 const activo = abierto?.id === p.id && abierto.col === col;
                 return (
@@ -168,7 +169,7 @@ export default function GestionComercialProveedoresPanel() {
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
                     <td className="px-4 py-4 text-right tabular-nums" title="Anticipo a proveedores (cuenta 1.1.1040.50.02): suma a la línea disponible">
-                      {p.anticipos == null ? <span className="text-muted-foreground">sin dato</span> : clp(p.anticipos)}
+                      {cifra(p.anticipos ?? null, "anticipo")}
                     </td>
                     <td className="px-4 py-4 text-right">
                       <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
@@ -262,6 +263,61 @@ export default function GestionComercialProveedoresPanel() {
                                 Ingresadas (sin aprobar) y las Cerradas no cuentan.
                               </p>
                             </>
+                          ) : abierto.col === "anticipo" ? (
+                            (() => {
+                              const docs = p.anticiposDetalle ?? [];
+                              const total = docs.reduce((a, d) => a + d.monto, 0);
+                              return (
+                                <>
+                                  <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                                    Anticipos a proveedor sin aplicar ({docs.length})
+                                  </h3>
+                                  <table className="w-full text-xs">
+                                    <thead className="text-left text-muted-foreground">
+                                      <tr>
+                                        <th className="py-1 pr-6">Anticipo a documento</th>
+                                        <th className="pr-6">Comprobante de pago</th>
+                                        <th className="pr-6">Fecha</th>
+                                        <th className="text-right">Saldo</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {docs.map((d) => (
+                                        <tr key={`${d.tipo}-${d.numero}`} className="border-t border-border">
+                                          <td className="py-1 pr-6 font-semibold tabular-nums">
+                                            {d.tipo} {d.numero}
+                                          </td>
+                                          <td className="pr-6">{d.comprobante || "—"}</td>
+                                          <td className="whitespace-nowrap pr-6 tabular-nums">{fecha(d.fecha)}</td>
+                                          <td className="text-right tabular-nums">{clp(d.monto)}</td>
+                                        </tr>
+                                      ))}
+                                      {docs.length === 0 && (
+                                        <tr>
+                                          <td colSpan={4} className="py-2 text-muted-foreground">
+                                            Sin anticipos pendientes de aplicar.
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </tbody>
+                                    {docs.length > 0 && (
+                                      <tfoot>
+                                        <tr className="border-t-2 border-foreground/40 font-extrabold">
+                                          <td className="py-1.5" colSpan={3}>
+                                            Total
+                                          </td>
+                                          <td className="text-right tabular-nums">{clp(total)}</td>
+                                        </tr>
+                                      </tfoot>
+                                    )}
+                                  </table>
+                                  <p className="mt-1 text-[11px] text-muted-foreground">
+                                    Saldo de la cuenta 1.1.1040.50.02 (Anticipo a proveedores) por documento, del año en curso.
+                                    Suma a la línea disponible.
+                                  </p>
+                                </>
+                              );
+                            })()
                           ) : (
                             (() => {
                               const esCh = abierto.col === "cheque";

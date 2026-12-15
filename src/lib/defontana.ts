@@ -2273,6 +2273,9 @@ const CUENTA_ANTICIPOS = "1110405002";
 /** Estados de OC que todavía comprometen la línea mientras no se facture. */
 const ESTADOS_OC_VIVAS = ["aprobado", "parcialmente recepcionado", "completamente recepcionado"];
 
+/** Anticipo a proveedor sin aplicar, por documento (factura a la que se pagó por adelantado). */
+export type AnticipoDoc = { tipo: string; numero: string; monto: number; comprobante: string; fecha: string };
+
 export type DocPendienteProveedor = {
   cuenta: string;
   tipo: string;
@@ -2307,6 +2310,7 @@ export type LineaProveedor = {
   chequesPendientes: number | null;
   /** Anticipos a proveedores sin aplicar (suman a la línea disponible). */
   anticipos: number | null;
+  anticiposDetalle: AnticipoDoc[];
   ocs: OCSinConsumir[];
   documentos: DocPendienteProveedor[];
   /** Condición de pago más usada en las OC del proveedor (p. ej. CHEQUE306090). */
@@ -2532,13 +2536,25 @@ async function chequesPendientesProveedor(rut: string, base?: BaseContable): Pro
  * se le pagó por adelantado menos lo ya imputado a sus facturas. Sale de los comprobantes
  * EGRESO y TRASPASO del año en curso (lo anterior al 1 de enero no se lee).
  */
-async function anticiposProveedor(rut: string, base?: BaseContable): Promise<number> {
+async function anticiposProveedor(rut: string, base?: BaseContable): Promise<{ total: number; detalle: AnticipoDoc[] }> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
-  let neto = 0;
+  const porDoc = new Map<string, AnticipoDoc>();
   for (const l of await lineasDeCheques(base)) {
-    if (l.cuenta === CUENTA_ANTICIPOS && rn(l.rut) === rn(rut)) neto -= l.neto;
+    if (l.cuenta !== CUENTA_ANTICIPOS || rn(l.rut) !== rn(rut)) continue;
+    const clave = `${l.tipo}|${l.numero}`;
+    const d = porDoc.get(clave) ?? { tipo: l.tipo, numero: l.numero, monto: 0, comprobante: "", fecha: "" };
+    d.monto -= l.neto; // debe − haber: positivo = anticipo sin aplicar
+    // El comprobante que pagó el anticipo (el que carga la cuenta) es el más reciente con debe.
+    if (l.neto < 0 && l.fecha >= d.fecha) {
+      d.comprobante = l.comp.replace("|", " ");
+      d.fecha = l.fecha;
+    }
+    porDoc.set(clave, d);
   }
-  return Math.max(0, neto);
+  const detalle = Array.from(porDoc.values())
+    .filter((d) => Math.abs(d.monto) > 0.5)
+    .sort((x, y) => x.fecha.localeCompare(y.fecha));
+  return { total: detalle.reduce((a, d) => a + d.monto, 0), detalle };
 }
 
 /**
@@ -2557,6 +2573,7 @@ export async function lineaDeProveedor(
     facturasPendientes: null,
     chequesPendientes: null,
     anticipos: null,
+    anticiposDetalle: [],
     ocs: [],
     documentos: [],
     condicionPago: "",
@@ -2581,7 +2598,9 @@ export async function lineaDeProveedor(
       try {
         const cheques = await chequesPendientesProveedor(rut, base);
         res.chequesPendientes = cheques.reduce((a, d) => a + d.monto, 0);
-        res.anticipos = await anticiposProveedor(rut, base);
+        const ant = await anticiposProveedor(rut, base);
+        res.anticipos = ant.total;
+        res.anticiposDetalle = ant.detalle;
         res.documentos = [...res.documentos.filter((d) => !d.esCheque), ...cheques];
       } catch (e) {
         res.avisos.push(`Cheques por pagar: ${e instanceof Error ? e.message : "error de Defontana"}`);
