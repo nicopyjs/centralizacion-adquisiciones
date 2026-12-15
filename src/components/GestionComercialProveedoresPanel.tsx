@@ -45,31 +45,47 @@ export default function GestionComercialProveedoresPanel() {
   const [datos, setDatos] = useState<Proveedor[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
+  const [actualizando, setActualizando] = useState(false);
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" } | null>(null);
 
-  const cargar = useCallback(async (refrescar: boolean) => {
-    setCargando(true);
-    setError(null);
+  const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
+    if (!silencioso) setCargando(true);
+    if (!silencioso) setError(null);
     try {
       const r = await fetch(`/api/proveedores/linea${refrescar ? "?refrescar=1" : ""}`, { cache: "no-store" });
       if (r.status === 401) {
         window.location.reload();
-        return;
+        return false;
       }
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "No se pudo calcular la línea.");
       setDatos(d.proveedores);
+      return d.actualizando === true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error de red.");
+      if (!silencioso) setError(e instanceof Error ? e.message : "Error de red.");
+      return false;
     } finally {
-      setCargando(false);
+      if (!silencioso) setCargando(false);
     }
   }, []);
 
   useEffect(() => {
-    // Carga inicial al abrir la pestaña.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void cargar(false);
+    // Carga inicial al abrir la pestaña: muestra el último cálculo y, si se está
+    // actualizando por detrás, vuelve a mirar cada 8 s (hasta ~2 min).
+    let vivo = true;
+    (async () => {
+      let sigue = await cargar(false);
+      for (let i = 0; i < 15 && sigue && vivo; i++) {
+        setActualizando(true);
+        await new Promise((r) => setTimeout(r, 8000));
+        if (!vivo) return;
+        sigue = await cargar(false, true);
+      }
+      if (vivo) setActualizando(false);
+    })();
+    return () => {
+      vivo = false;
+    };
   }, [cargar]);
 
   const calculado = datos?.length ? Math.min(...datos.map((p) => p.calculado)) : null;
@@ -79,7 +95,7 @@ export default function GestionComercialProveedoresPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           {calculado
-            ? `Calculado a las ${new Date(calculado).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} desde Defontana (se guarda 15 min).`
+            ? `Calculado a las ${new Date(calculado).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} desde Defontana.${actualizando ? " Actualizando…" : ""}`
             : "Calculando desde Defontana…"}
         </p>
         <button
@@ -321,7 +337,7 @@ export default function GestionComercialProveedoresPanel() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, solo los del año en curso) (cheques ya emitidos y aún no
+        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
         Defontana.
