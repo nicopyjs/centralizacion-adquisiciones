@@ -2268,6 +2268,8 @@ export async function productosActivos(): Promise<ProductoDefontana[]> {
 
 /** Cuenta contable «CHEQUES POR PAGAR» (plan de cuentas de NEB, verificado en producción). */
 const CUENTA_CHEQUES_POR_PAGAR = "2110703003";
+/** «Anticipo a proveedores» (1.1.1040.50.02): lo que ya se pagó por adelantado. */
+const CUENTA_ANTICIPOS = "1110405002";
 /** Estados de OC que todavía comprometen la línea mientras no se facture. */
 const ESTADOS_OC_VIVAS = ["aprobado", "parcialmente recepcionado", "completamente recepcionado"];
 
@@ -2303,6 +2305,8 @@ export type LineaProveedor = {
   ocsSinConsumir: number | null;
   facturasPendientes: number | null;
   chequesPendientes: number | null;
+  /** Anticipos a proveedores sin aplicar (suman a la línea disponible). */
+  anticipos: number | null;
   ocs: OCSinConsumir[];
   documentos: DocPendienteProveedor[];
   /** Condición de pago más usada en las OC del proveedor (p. ej. CHEQUE306090). */
@@ -2372,16 +2376,28 @@ async function documentosPendientesProveedor(rut: string): Promise<DocPendienteP
     .sort((a, b) => a.vence.localeCompare(b.vence));
 }
 
-type LineaCheque = {
+export type LineaCheque = {
   rut: string;
   tipo: string;
   numero: string;
   /** Haber − debe de la partida (CLP): positivo = se emitió, negativo = se cobró. */
   neto: number;
   vence: string;
+  cuenta: string;
+  /** Tipo del comprobante de donde sale la partida y su fecha (YYYY-MM-DD). */
+  origen: string;
+  fecha: string;
+  /** N° del comprobante, para no contar dos veces el que está en la planilla y en la API. */
+  comp: string;
 };
 
-let memoCheques: { ts: number; datos: Promise<LineaCheque[]> } | null = null;
+/** Líneas contables ya leídas (planilla de movimientos) y hasta qué fecha de comprobante llegan. */
+export type BaseContable = { lineas: LineaCheque[]; hasta: string };
+
+/** Comprobantes que mueven las cuentas de cheques por pagar y de anticipos a proveedores. */
+const TIPOS_CON_ANTICIPO = ["Cheque por pagar", "EGRESO", "TRASPASO", "ADELANTO PROVEEDOR"];
+
+let memoCheques: { ts: number; clave: string; datos: Promise<LineaCheque[]> } | null = null;
 
 /**
  * Partidas de la cuenta «Cheques por pagar» de TODOS los proveedores: cheques emitidos
@@ -2400,12 +2416,13 @@ async function conReintento<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
-function lineasDeCheques(): Promise<LineaCheque[]> {
-  if (memoCheques && Date.now() - memoCheques.ts < 5 * 60_000) return memoCheques.datos;
+function lineasDeCheques(base?: BaseContable): Promise<LineaCheque[]> {
+  const clave = base ? `base:${base.hasta}:${base.lineas.length}` : "api";
+  if (memoCheques && memoCheques.clave === clave && Date.now() - memoCheques.ts < 5 * 60_000) return memoCheques.datos;
   const datos = (async () => {
     const dia = (delta: number) => new Date(Date.now() + delta * 864e5).toISOString().slice(0, 10);
     const lineasDe = async (tipo: string, desde: string) => {
-      type Cab = { voucherType: string; number: number; fiscalYear: number };
+      type Cab = { voucherType: string; number: number; fiscalYear: number; date?: string };
       const cabs: Cab[] = [];
       for (let p = 0; p < 20; p++) {
         const r = await conReintento(() => llamar<{ items?: Cab[] }>(
@@ -2433,10 +2450,15 @@ function lineasDeCheques(): Promise<LineaCheque[]> {
             ))
           )
         );
-        for (const v of lote) {
+        for (const [k, v] of lote.entries()) {
+          const cab = cabs[i + k];
           for (const l of v.detail ?? []) {
-            if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR) continue;
+            if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR && l.accountCode !== CUENTA_ANTICIPOS) continue;
             out.push({
+              cuenta: l.accountCode,
+              origen: cab.voucherType,
+              fecha: (cab.date ?? "").slice(0, 10),
+              comp: `${cab.voucherType}|${cab.number}`,
               rut: l.fileId ?? "",
               tipo: l.documentType ?? "",
               numero: String(l.documentNumber ?? "").replace(/\.0$/, ""),
@@ -2449,13 +2471,26 @@ function lineasDeCheques(): Promise<LineaCheque[]> {
       return out;
     };
     // Los cheques salen hasta 5 meses antes de su último vencimiento.
-    const [emitidos, egresos] = await Promise.all([
+    if (base) {
+      // La planilla trae todo hasta `hasta`; la API completa solo los últimos días (con 2 de traslape).
+      const desde = new Date(new Date(`${base.hasta}T00:00:00Z`).getTime() - 2 * 864e5).toISOString().slice(0, 10);
+      const nuevas = (
+        await Promise.all(TIPOS_CON_ANTICIPO.map((t) => lineasDe(t, desde)))
+      ).flat();
+      const nuevosComp = new Set(nuevas.map((l) => l.comp));
+      // Un comprobante que ya vino por la API reemplaza al de la planilla.
+      return [...base.lineas.filter((l) => !nuevosComp.has(l.comp) && l.fecha < desde), ...nuevas];
+    }
+    // Los EGRESO y TRASPASO se leen desde el 1 de enero porque también traen los anticipos
+    // a proveedores; para los cheques solo cuentan los EGRESO de los últimos 30 días.
+    const inicioAnio = `${new Date().getFullYear()}-01-01`;
+    const [emitidos, ...otros] = await Promise.all([
       lineasDe("Cheque por pagar", dia(-240)),
-      lineasDe("EGRESO", dia(-30)),
+      ...TIPOS_CON_ANTICIPO.filter((t) => t !== "Cheque por pagar").map((t) => lineasDe(t, inicioAnio)),
     ]);
-    return [...emitidos, ...egresos];
+    return [...emitidos, ...otros.flat()];
   })();
-  memoCheques = { ts: Date.now(), datos };
+  memoCheques = { ts: Date.now(), clave, datos };
   datos.catch(() => {
     if (memoCheques?.datos === datos) memoCheques = null;
   });
@@ -2466,12 +2501,13 @@ function lineasDeCheques(): Promise<LineaCheque[]> {
  * Cheques emitidos a un proveedor que aún no se cobran (lo que contabilidad ve en
  * «Cheques por pagar» por ficha): neto de cobros, con vencimiento desde hoy − 30 días.
  */
-async function chequesPendientesProveedor(rut: string): Promise<DocPendienteProveedor[]> {
+async function chequesPendientesProveedor(rut: string, base?: BaseContable): Promise<DocPendienteProveedor[]> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
   const corte = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const porCheque = new Map<string, { tipo: string; numero: string; neto: number; vence: string }>();
-  for (const l of await lineasDeCheques()) {
-    if (rn(l.rut) !== rn(rut)) continue;
+  for (const l of await lineasDeCheques(base)) {
+    if (rn(l.rut) !== rn(rut) || l.cuenta !== CUENTA_CHEQUES_POR_PAGAR) continue;
+    if (l.origen === "TRASPASO" || (l.origen === "EGRESO" && l.fecha < corte)) continue;
     const clave = `${l.tipo}|${l.numero}`;
     const c = porCheque.get(clave) ?? { tipo: l.tipo, numero: l.numero, neto: 0, vence: "" };
     c.neto += l.neto;
@@ -2492,16 +2528,35 @@ async function chequesPendientesProveedor(rut: string): Promise<DocPendienteProv
 }
 
 /**
+ * Anticipos a un proveedor sin aplicar (cuenta «Anticipo a proveedores», por ficha): lo que
+ * se le pagó por adelantado menos lo ya imputado a sus facturas. Sale de los comprobantes
+ * EGRESO y TRASPASO del año en curso (lo anterior al 1 de enero no se lee).
+ */
+async function anticiposProveedor(rut: string, base?: BaseContable): Promise<number> {
+  const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
+  let neto = 0;
+  for (const l of await lineasDeCheques(base)) {
+    if (l.cuenta === CUENTA_ANTICIPOS && rn(l.rut) === rn(rut)) neto -= l.neto;
+  }
+  return Math.max(0, neto);
+}
+
+/**
  * Cuánto de la línea de un proveedor está comprometido: OC vivas sin facturar,
  * facturas pendientes de pago y cheques pendientes (cuenta «Cheques por pagar»).
  * Cada parte falla por separado y se informa en `avisos`.
  */
-export async function lineaDeProveedor(rut: string, nombresCentro: Map<string, string> = new Map()): Promise<LineaProveedor> {
+export async function lineaDeProveedor(
+  rut: string,
+  nombresCentro: Map<string, string> = new Map(),
+  base?: BaseContable
+): Promise<LineaProveedor> {
   const res: LineaProveedor = {
     rut,
     ocsSinConsumir: null,
     facturasPendientes: null,
     chequesPendientes: null,
+    anticipos: null,
     ocs: [],
     documentos: [],
     condicionPago: "",
@@ -2524,8 +2579,9 @@ export async function lineaDeProveedor(rut: string, nombresCentro: Map<string, s
     })(),
     (async () => {
       try {
-        const cheques = await chequesPendientesProveedor(rut);
+        const cheques = await chequesPendientesProveedor(rut, base);
         res.chequesPendientes = cheques.reduce((a, d) => a + d.monto, 0);
+        res.anticipos = await anticiposProveedor(rut, base);
         res.documentos = [...res.documentos.filter((d) => !d.esCheque), ...cheques];
       } catch (e) {
         res.avisos.push(`Cheques por pagar: ${e instanceof Error ? e.message : "error de Defontana"}`);

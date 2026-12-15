@@ -1,52 +1,93 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { haySesion } from "@/lib/auth";
 import { db } from "@/lib/chat";
 import { getCentrosNegocio } from "@/lib/centros";
 import { type LineaProveedor, lineaDeProveedor } from "@/lib/defontana";
+import { leerBaseContable, olvidarBaseContable } from "@/lib/movimientos-contables";
 import { PROVEEDORES_CON_LINEA } from "@/lib/proveedores-linea";
 
 export const maxDuration = 120;
 
-const TTL_SEGUNDOS = 15 * 60;
+/** Pasado este tiempo el dato se muestra igual, pero se recalcula por detrás. */
+const FRESCO_MS = 15 * 60_000;
+/** El último cálculo se conserva (así la página nunca espera); vence solo si nadie entra en una semana. */
+const TTL_SEGUNDOS = 7 * 24 * 3600;
+const CLAVE_CANDADO = "linea-proveedor:recalculando";
 
 type Guardado = { calculado: number; datos: LineaProveedor };
 
 /**
  * GET → línea de crédito de cada proveedor con convenio: OC sin consumir, facturas y
- * cheques pendientes (todo desde Defontana, solo lectura). Se guarda 15 minutos
- * porque recorrer las partidas de un proveedor toma decenas de segundos;
- * ?refrescar=1 fuerza el cálculo.
+ * cheques pendientes y anticipos (solo lectura). Se muestra siempre el último cálculo
+ * guardado y, si tiene más de 15 minutos, se recalcula por detrás; solo la primera vez
+ * (o con ?refrescar=1) se espera el cálculo. Los cheques y anticipos salen de la planilla
+ * de movimientos contables más la API para los últimos días.
  */
 export async function GET(request: Request) {
   if (!(await haySesion())) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
   const refrescar = new URL(request.url).searchParams.get("refrescar") === "1";
-  let nombresCentro = new Map<string, string>();
-  try {
-    nombresCentro = new Map((await getCentrosNegocio()).map((c) => [c.codigo, c.descripcion]));
-  } catch {
-    // sin catálogo: se muestra el código
+  const clave = (id: string) => `linea-proveedor:${id}`;
+
+  async function recalcular(forzarPlanilla: boolean) {
+    // Base de cheques y anticipos: la planilla + la API solo para los últimos días. Si la
+    // planilla no se puede leer, se calcula todo por la API (más lento).
+    let base: Awaited<ReturnType<typeof leerBaseContable>> | undefined;
+    if (forzarPlanilla) await olvidarBaseContable();
+    try {
+      base = await leerBaseContable();
+    } catch (e) {
+      console.error("[linea-proveedores] sin planilla de movimientos:", e instanceof Error ? e.message : e);
+    }
+    let nombresCentro = new Map<string, string>();
+    try {
+      nombresCentro = new Map((await getCentrosNegocio()).map((c) => [c.codigo, c.descripcion]));
+    } catch {
+      // sin catálogo: se muestra el código
+    }
+    return Promise.all(
+      PROVEEDORES_CON_LINEA.map(async (p) => {
+        const datos = await lineaDeProveedor(p.rut, nombresCentro, base);
+        const calculado = Date.now();
+        // Un cálculo con partes fallidas no reemplaza al último bueno.
+        if (datos.avisos.length === 0) {
+          await db().set(clave(p.id), { calculado, datos } satisfies Guardado, { ex: TTL_SEGUNDOS }).catch(() => {});
+        }
+        return { ...p, ...datos, calculado };
+      })
+    );
   }
-  const proveedores = await Promise.all(
-    PROVEEDORES_CON_LINEA.map(async (p) => {
-      const clave = `linea-proveedor:${p.id}`;
-      if (!refrescar) {
-        try {
-          const g = await db().get<Guardado>(clave);
-          if (g?.datos) return { ...p, ...g.datos, calculado: g.calculado };
-        } catch {
-          // sin caché: se calcula
+
+  if (!refrescar) {
+    const guardados = await Promise.all(
+      PROVEEDORES_CON_LINEA.map((p) => db().get<Guardado>(clave(p.id)).catch(() => null))
+    );
+    if (guardados.every((g) => g?.datos)) {
+      const proveedores = PROVEEDORES_CON_LINEA.map((p, i) => ({ ...p, ...guardados[i]!.datos, calculado: guardados[i]!.calculado }));
+      const viejo = Math.min(...proveedores.map((p) => p.calculado)) < Date.now() - FRESCO_MS;
+      let actualizando = false;
+      if (viejo) {
+        // Un solo recálculo a la vez: el candado vence solo por si el proceso se corta.
+        const tomado = await db().set(CLAVE_CANDADO, "1", { nx: true, ex: 150 }).catch(() => null);
+        if (tomado) {
+          actualizando = true;
+          after(async () => {
+            try {
+              await recalcular(false);
+            } catch (e) {
+              console.error("[linea-proveedores] recálculo en segundo plano:", e instanceof Error ? e.message : e);
+            } finally {
+              await db().del(CLAVE_CANDADO).catch(() => {});
+            }
+          });
+        } else {
+          actualizando = true; // otro recálculo ya está en curso
         }
       }
-      const datos = await lineaDeProveedor(p.rut, nombresCentro);
-      const calculado = Date.now();
-      // Un cálculo con partes fallidas no se guarda como definitivo.
-      if (datos.avisos.length === 0) {
-        await db().set(clave, { calculado, datos } satisfies Guardado, { ex: TTL_SEGUNDOS }).catch(() => {});
-      }
-      return { ...p, ...datos, calculado };
-    })
-  );
-  return NextResponse.json({ proveedores });
+      return NextResponse.json({ proveedores, actualizando });
+    }
+  }
+  const proveedores = await recalcular(refrescar);
+  return NextResponse.json({ proveedores, actualizando: false });
 }
