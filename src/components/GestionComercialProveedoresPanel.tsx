@@ -26,6 +26,7 @@ type Proveedor = {
   chequesPendientes: number | null;
   tarjetaPendiente?: number | null;
   anticipos?: number | null;
+  anticiposAplicados?: { tipo: string; numero: string; monto: number; comprobante: string; fecha: string; aplicadoEn: string; fechaAplicacion: string }[];
   anticiposDetalle?: { tipo: string; numero: string; monto: number; comprobante: string; fecha: string }[];
   ocs: OCSinConsumir[];
   documentos: DocPendiente[];
@@ -58,6 +59,7 @@ export default function GestionComercialProveedoresPanel() {
   const [calculandoElegido, setCalculandoElegido] = useState<string | null>(null);
   const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
   const [verComprobante, setVerComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
+  const [verAplicados, setVerAplicados] = useState(false);
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "tarjeta" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
@@ -150,6 +152,24 @@ export default function GestionComercialProveedoresPanel() {
     setElegido(null);
     setErrorBusqueda(null);
     setAbierto(null);
+  }
+
+  /** «TRASPASO 241» → enlace que abre el comprobante (el año sale de la fecha del movimiento). */
+  function enlaceComprobante(texto: string, fecha: string) {
+    const m = /^(.+?)\s+(\d+)$/.exec(texto.trim());
+    if (!m || !/^\d{4}-/.test(fecha)) return texto || "—";
+    return (
+      <button
+        type="button"
+        title="Ver comprobante contable"
+        onClick={() =>
+          setVerComprobante({ titulo: texto, consulta: `tipo=${encodeURIComponent(m[1])}&numero=${m[2]}&anio=${fecha.slice(0, 4)}` })
+        }
+        className="rounded px-1 font-semibold text-blue-700 underline decoration-dotted underline-offset-4 hover:bg-blue-50"
+      >
+        {texto}
+      </button>
+    );
   }
 
   const lista = elegido ? [elegido] : datos;
@@ -407,26 +427,7 @@ export default function GestionComercialProveedoresPanel() {
                                             {d.tipo} {d.numero}
                                           </td>
                                           <td className="pr-6">
-                                            {(() => {
-                                              // «TRASPASO 241» → tipo + número; el año sale de la fecha del movimiento.
-                                              const m = /^(.+?)\s+(\d+)$/.exec(d.comprobante.trim());
-                                              if (!m || !/^\d{4}-/.test(d.fecha)) return d.comprobante || "—";
-                                              return (
-                                                <button
-                                                  type="button"
-                                                  title="Ver comprobante contable"
-                                                  onClick={() =>
-                                                    setVerComprobante({
-                                                      titulo: d.comprobante,
-                                                      consulta: `tipo=${encodeURIComponent(m[1])}&numero=${m[2]}&anio=${d.fecha.slice(0, 4)}`,
-                                                    })
-                                                  }
-                                                  className="rounded px-1 font-semibold text-blue-700 underline decoration-dotted underline-offset-4 hover:bg-blue-50"
-                                                >
-                                                  {d.comprobante}
-                                                </button>
-                                              );
-                                            })()}
+                                            {enlaceComprobante(d.comprobante, d.fecha)}
                                           </td>
                                           <td className="whitespace-nowrap pr-6 tabular-nums">{fecha(d.fecha)}</td>
                                           <td className="text-right tabular-nums">{clp(d.monto)}</td>
@@ -455,6 +456,46 @@ export default function GestionComercialProveedoresPanel() {
                                     Saldo de la cuenta 1.1.1040.50.02 (Anticipo a proveedores) por documento, del año en curso.
                                     Suma a la línea disponible.
                                   </p>
+                                  {(p.anticiposAplicados?.length ?? 0) > 0 && (
+                                    <div className="mt-3">
+                                      <button
+                                        type="button"
+                                        onClick={() => setVerAplicados((v) => !v)}
+                                        className="text-xs font-semibold text-primary hover:underline"
+                                      >
+                                        {verAplicados ? "▲ Ocultar" : "▼ Ver"} anticipos ya aplicados ({p.anticiposAplicados!.length})
+                                      </button>
+                                      {verAplicados && (
+                                        <table className="mt-1 w-full text-xs">
+                                          <thead className="text-left text-muted-foreground">
+                                            <tr>
+                                              <th className="py-1 pr-6">Anticipo a documento</th>
+                                              <th className="pr-6">Comprobante de pago</th>
+                                              <th className="pr-6">Comprobante que lo aplicó</th>
+                                              <th className="pr-6">Fecha aplicación</th>
+                                              <th className="text-right">Monto aplicado</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {p.anticiposAplicados!.map((d) => (
+                                              <tr key={`${d.tipo}-${d.numero}`} className="border-t border-border">
+                                                <td className="py-1 pr-6 font-semibold tabular-nums">
+                                                  {d.tipo} {d.numero}
+                                                </td>
+                                                <td className="pr-6">{enlaceComprobante(d.comprobante, d.fecha)}</td>
+                                                <td className="pr-6">{enlaceComprobante(d.aplicadoEn, d.fechaAplicacion)}</td>
+                                                <td className="whitespace-nowrap pr-6 tabular-nums">{fecha(d.fechaAplicacion)}</td>
+                                                <td className="text-right tabular-nums">{clp(d.monto)}</td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      )}
+                                      <p className="mt-1 text-[11px] text-muted-foreground">
+                                        Anticipos del año que ya quedaron en saldo 0 (pagados y aplicados). Informativo: no suman a la línea.
+                                      </p>
+                                    </div>
+                                  )}
                                 </>
                               );
                             })()
