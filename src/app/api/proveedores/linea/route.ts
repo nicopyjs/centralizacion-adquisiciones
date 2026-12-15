@@ -5,6 +5,7 @@ import { getCentrosNegocio } from "@/lib/centros";
 import { type LineaProveedor, lineaDeProveedor } from "@/lib/defontana";
 import { leerBaseContable, olvidarBaseContable } from "@/lib/movimientos-contables";
 import { PROVEEDORES_CON_LINEA } from "@/lib/proveedores-linea";
+import { proveedorPorRut, rutClave, rutFormateado } from "@/lib/proveedores-maestro";
 
 export const maxDuration = 120;
 
@@ -27,7 +28,42 @@ export async function GET(request: Request) {
   if (!(await haySesion())) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
-  const refrescar = new URL(request.url).searchParams.get("refrescar") === "1";
+  const params = new URL(request.url).searchParams;
+  const refrescar = params.get("refrescar") === "1";
+  const rutBuscado = params.get("rut");
+
+  // Un proveedor buscado en la lista: si tiene convenio se devuelve con su línea; si no,
+  // sin línea pactada (solo lo que se debe). Se calcula al momento, solo ese proveedor.
+  if (rutBuscado) {
+    const conv = PROVEEDORES_CON_LINEA.find((p) => rutClave(p.rut) === rutClave(rutBuscado));
+    const maestro = await proveedorPorRut(rutBuscado).catch(() => undefined);
+    if (!conv && !maestro) {
+      return NextResponse.json({ error: "Proveedor no encontrado en la lista." }, { status: 404 });
+    }
+    let base: Awaited<ReturnType<typeof leerBaseContable>> | undefined;
+    try {
+      base = await leerBaseContable();
+    } catch (e) {
+      console.error("[linea-proveedores] sin planilla de movimientos:", e instanceof Error ? e.message : e);
+    }
+    let nombresCentro = new Map<string, string>();
+    try {
+      nombresCentro = new Map((await getCentrosNegocio()).map((c) => [c.codigo, c.descripcion]));
+    } catch {
+      // sin catálogo: se muestra el código
+    }
+    const rut = conv?.rut ?? rutFormateado(rutBuscado);
+    const datos = await lineaDeProveedor(rut, nombresCentro, base);
+    const proveedor = {
+      id: conv?.id ?? `rut-${rutClave(rut)}`,
+      nombre: conv?.nombre ?? maestro!.nombre,
+      lineaPactada: conv?.lineaPactada ?? null,
+      ...datos,
+      condicionPago: datos.condicionPago || maestro?.condicionPago || "",
+      calculado: Date.now(),
+    };
+    return NextResponse.json({ proveedores: [proveedor], actualizando: false });
+  }
   const clave = (id: string) => `linea-proveedor:${id}`;
 
   async function recalcular(forzarPlanilla: boolean) {

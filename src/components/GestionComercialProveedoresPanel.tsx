@@ -17,7 +17,8 @@ type Proveedor = {
   id: string;
   nombre: string;
   rut: string;
-  lineaPactada: number;
+  /** null si el proveedor no tiene línea pactada (se encontró en la búsqueda). */
+  lineaPactada: number | null;
   ocsSinConsumir: number | null;
   facturasPendientes: number | null;
   chequesPendientes: number | null;
@@ -47,6 +48,12 @@ export default function GestionComercialProveedoresPanel() {
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [actualizando, setActualizando] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [sugerencias, setSugerencias] = useState<{ rut: string; nombre: string; giro: string }[]>([]);
+  const [buscando, setBuscando] = useState(false);
+  const [elegido, setElegido] = useState<Proveedor | null>(null);
+  const [calculandoElegido, setCalculandoElegido] = useState<string | null>(null);
+  const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
@@ -89,6 +96,58 @@ export default function GestionComercialProveedoresPanel() {
     };
   }, [cargar]);
 
+  // Sugerencias mientras se escribe (con una pequeña espera para no consultar en cada tecla).
+  useEffect(() => {
+    const q = texto.trim();
+    if (q.length < 2) return;
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      setBuscando(true);
+      try {
+        const r = await fetch(`/api/proveedores/buscar?q=${encodeURIComponent(q)}`, { signal: ctl.signal, cache: "no-store" });
+        if (r.status === 401) return void window.location.reload();
+        const d = await r.json();
+        setSugerencias(r.ok ? d.proveedores : []);
+      } catch {
+        // cancelada o sin red
+      } finally {
+        if (!ctl.signal.aborted) setBuscando(false);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [texto]);
+
+  async function elegir(s: { rut: string; nombre: string }) {
+    setSugerencias([]);
+    setTexto(s.nombre);
+    setErrorBusqueda(null);
+    setAbierto(null);
+    setCalculandoElegido(s.nombre);
+    try {
+      const r = await fetch(`/api/proveedores/linea?rut=${encodeURIComponent(s.rut)}`, { cache: "no-store" });
+      if (r.status === 401) return void window.location.reload();
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "No se pudo calcular este proveedor.");
+      setElegido(d.proveedores[0]);
+    } catch (e) {
+      setErrorBusqueda(e instanceof Error ? e.message : "Error de red.");
+    } finally {
+      setCalculandoElegido(null);
+    }
+  }
+
+  function limpiarBusqueda() {
+    setTexto("");
+    setSugerencias([]);
+    setElegido(null);
+    setErrorBusqueda(null);
+    setAbierto(null);
+  }
+
+  const lista = elegido ? [elegido] : datos;
   const calculado = datos?.length ? Math.min(...datos.map((p) => p.calculado)) : null;
 
   return (
@@ -109,6 +168,46 @@ export default function GestionComercialProveedoresPanel() {
         </button>
       </div>
 
+      <div className="relative max-w-md">
+        <input
+          type="search"
+          value={texto}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            if (elegido) setElegido(null);
+          }}
+          placeholder="Buscar proveedor por nombre o RUT…"
+          aria-label="Buscar proveedor"
+          className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
+        />
+        {elegido && (
+          <button type="button" onClick={limpiarBusqueda} className="mt-1 text-xs font-semibold text-primary hover:underline">
+            ✕ Quitar búsqueda y volver a los proveedores con línea
+          </button>
+        )}
+        {texto.trim().length >= 2 && (sugerencias.length > 0 || buscando) && !elegido && (
+          <ul className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
+            {sugerencias.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">Buscando…</li>}
+            {sugerencias.map((s) => (
+              <li key={s.rut}>
+                <button type="button" onClick={() => void elegir(s)} className="block w-full px-3 py-2 text-left hover:bg-muted">
+                  <span className="block text-sm font-semibold">{s.nombre}</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    {s.rut}
+                    {s.giro ? ` · ${s.giro}` : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {texto.trim().length >= 2 && !buscando && sugerencias.length === 0 && !elegido && !calculandoElegido && (
+          <p className="mt-1 text-xs text-muted-foreground">Sin coincidencias en la lista de proveedores.</p>
+        )}
+      </div>
+      {calculandoElegido && <p className="text-xs text-muted-foreground">Calculando {calculandoElegido} desde Defontana… puede tardar unos segundos.</p>}
+      {errorBusqueda && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{errorBusqueda}</p>}
+
       {error && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
@@ -127,20 +226,21 @@ export default function GestionComercialProveedoresPanel() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {!datos && cargando && (
+            {!lista && cargando && (
               <tr>
                 <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
                   Calculando la línea con los datos de Defontana… puede tardar hasta un minuto.
                 </td>
               </tr>
             )}
-            {datos?.map((p) => {
+            {lista?.map((p) => {
               const partes = [p.facturasPendientes, p.chequesPendientes];
               const completo = partes.every((x) => x !== null);
               const anticipos = p.anticipos ?? 0;
               const usada = partes.reduce<number>((a, x) => a + (x ?? 0), 0) - anticipos;
-              const disponible = p.lineaPactada - usada;
-              const pct = Math.min(100, Math.max(0, (usada / p.lineaPactada) * 100));
+              const conLinea = p.lineaPactada !== null && p.lineaPactada > 0;
+              const disponible = (p.lineaPactada ?? 0) - usada;
+              const pct = conLinea ? Math.min(100, Math.max(0, (usada / p.lineaPactada!) * 100)) : 0;
               const color = pct >= 90 ? "bg-red-600" : pct >= 70 ? "bg-amber-500" : "bg-emerald-600";
               const textoDisp = pct >= 90 ? "text-red-700" : pct >= 70 ? "text-amber-700" : "text-emerald-700";
               const hoy = new Date().toISOString().slice(0, 10);
@@ -165,20 +265,29 @@ export default function GestionComercialProveedoresPanel() {
                       <div className="text-base font-extrabold text-primary">{p.nombre}</div>
                       <div className="text-[11px] text-muted-foreground">{p.rut}</div>
                     </td>
-                    <td className="px-4 py-4 text-right font-semibold tabular-nums">{clp(p.lineaPactada)}</td>
+                    <td className="px-4 py-4 text-right font-semibold tabular-nums">{conLinea ? clp(p.lineaPactada!) : <span className="font-normal text-muted-foreground">Sin línea</span>}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
                     <td className="px-4 py-4 text-right tabular-nums" title="Anticipo a proveedores (cuenta 1.1.1040.50.02): suma a la línea disponible">
                       {cifra(p.anticipos ?? null, "anticipo")}
                     </td>
                     <td className="px-4 py-4 text-right">
-                      <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
-                      <div className="mt-1.5 ml-auto h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
-                        <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        {pct.toFixed(0)}% usada{completo ? "" : " · incompleto"}
-                      </div>
+                      {conLinea ? (
+                        <>
+                          <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
+                          <div className="mt-1.5 ml-auto h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
+                            <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            {pct.toFixed(0)}% usada{completo ? "" : " · incompleto"}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-sm font-semibold text-muted-foreground">Sin línea pactada</div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">Deuda neta: {clp(usada)}</div>
+                        </>
+                      )}
                     </td>
                     <td className="px-4 py-4 text-right text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
                       {cifra(p.ocsSinConsumir, "oc", "text-muted-foreground")}
