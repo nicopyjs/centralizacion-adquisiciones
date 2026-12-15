@@ -2277,6 +2277,8 @@ const ESTADOS_OC_VIVAS = ["aprobado", "parcialmente recepcionado", "completament
 
 /** Anticipo a proveedor sin aplicar, por documento (factura a la que se pagó por adelantado). */
 export type AnticipoDoc = { tipo: string; numero: string; monto: number; comprobante: string; fecha: string };
+/** Anticipo ya aplicado por completo (saldo 0): el comprobante que lo pagó y el que lo aplicó. */
+export type AnticipoAplicado = { tipo: string; numero: string; monto: number; comprobante: string; fecha: string; aplicadoEn: string; fechaAplicacion: string };
 
 export type DocPendienteProveedor = {
   cuenta: string;
@@ -2317,6 +2319,8 @@ export type LineaProveedor = {
   /** Anticipos a proveedores sin aplicar (suman a la línea disponible). */
   anticipos: number | null;
   anticiposDetalle: AnticipoDoc[];
+  /** Anticipos del año ya aplicados del todo (informativo; no suman a la línea). */
+  anticiposAplicados: AnticipoAplicado[];
   ocs: OCSinConsumir[];
   documentos: DocPendienteProveedor[];
   /** Condición de pago más usada en las OC del proveedor (p. ej. CHEQUE306090). */
@@ -2621,25 +2625,42 @@ async function tarjetaPendienteProveedor(rut: string, lineas: LineaCheque[]): Pr
  * se le pagó por adelantado menos lo ya imputado a sus facturas. Sale de los comprobantes
  * EGRESO y TRASPASO del año en curso (lo anterior al 1 de enero no se lee).
  */
-async function anticiposProveedor(rut: string, lineas: LineaCheque[]): Promise<{ total: number; detalle: AnticipoDoc[] }> {
+async function anticiposProveedor(
+  rut: string,
+  lineas: LineaCheque[]
+): Promise<{ total: number; detalle: AnticipoDoc[]; aplicados: AnticipoAplicado[] }> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
-  const porDoc = new Map<string, AnticipoDoc>();
+  type Acum = AnticipoDoc & { pagado: number; aplicadoEn: string; fechaAplicacion: string };
+  const porDoc = new Map<string, Acum>();
   for (const l of lineas) {
     if (l.cuenta !== CUENTA_ANTICIPOS || rn(l.rut) !== rn(rut)) continue;
     const clave = `${l.tipo}|${l.numero}`;
-    const d = porDoc.get(clave) ?? { tipo: l.tipo, numero: l.numero, monto: 0, comprobante: "", fecha: "" };
+    const d = porDoc.get(clave) ?? { tipo: l.tipo, numero: l.numero, monto: 0, comprobante: "", fecha: "", pagado: 0, aplicadoEn: "", fechaAplicacion: "" };
     d.monto -= l.neto; // debe − haber: positivo = anticipo sin aplicar
     // El comprobante que pagó el anticipo (el que carga la cuenta) es el más reciente con debe.
-    if (l.neto < 0 && l.fecha >= d.fecha) {
-      d.comprobante = l.comp.replace("|", " ");
-      d.fecha = l.fecha;
+    if (l.neto < 0) {
+      d.pagado -= l.neto;
+      if (l.fecha >= d.fecha) {
+        d.comprobante = l.comp.replace("|", " ");
+        d.fecha = l.fecha;
+      }
+    } else if (l.neto > 0 && l.fecha >= d.fechaAplicacion) {
+      // El que lo aplicó (abona la cuenta) es el más reciente con haber.
+      d.aplicadoEn = l.comp.replace("|", " ");
+      d.fechaAplicacion = l.fecha;
     }
     porDoc.set(clave, d);
   }
-  const detalle = Array.from(porDoc.values())
+  const todos = Array.from(porDoc.values());
+  const detalle: AnticipoDoc[] = todos
     .filter((d) => Math.abs(d.monto) > 0.5)
+    .map(({ tipo, numero, monto, comprobante, fecha }) => ({ tipo, numero, monto, comprobante, fecha }))
     .sort((x, y) => x.fecha.localeCompare(y.fecha));
-  return { total: detalle.reduce((a, d) => a + d.monto, 0), detalle };
+  const aplicados: AnticipoAplicado[] = todos
+    .filter((d) => Math.abs(d.monto) <= 0.5 && d.pagado > 0.5 && d.aplicadoEn)
+    .map((d) => ({ tipo: d.tipo, numero: d.numero, monto: d.pagado, comprobante: d.comprobante, fecha: d.fecha, aplicadoEn: d.aplicadoEn, fechaAplicacion: d.fechaAplicacion }))
+    .sort((x, y) => y.fechaAplicacion.localeCompare(x.fechaAplicacion));
+  return { total: detalle.reduce((a, d) => a + d.monto, 0), detalle, aplicados };
 }
 
 /**
@@ -2660,6 +2681,7 @@ export async function lineaDeProveedor(
     tarjetaPendiente: null,
     anticipos: null,
     anticiposDetalle: [],
+    anticiposAplicados: [],
     ocs: [],
     documentos: [],
     condicionPago: "",
@@ -2691,6 +2713,7 @@ export async function lineaDeProveedor(
         const ant = await anticiposProveedor(rut, lineas);
         res.anticipos = ant.total;
         res.anticiposDetalle = ant.detalle;
+        res.anticiposAplicados = ant.aplicados;
         res.documentos = [...res.documentos.filter((d) => !d.esCheque), ...cheques];
       } catch (e) {
         res.avisos.push(`Cheques por pagar: ${e instanceof Error ? e.message : "error de Defontana"}`);
