@@ -219,15 +219,15 @@ export default function GestionComercialProveedoresPanel() {
           <thead>
             <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground">
               <th className="px-4 py-3">Proveedor</th>
-              <th className="px-4 py-3 text-right">Línea pactada</th>
-              <th className="px-4 py-3 text-right">Factura (pendiente de pago)</th>
-              <th className="px-4 py-3 text-right">Cheque (por pagar)</th>
-              <th className="px-4 py-3 text-right">Tarjeta de crédito (por pagar)</th>
-              <th className="px-4 py-3 text-right">Anticipos</th>
-              <th className="px-4 py-3 text-right">Línea disponible</th>
-              <th className="px-4 py-3 text-right">OCs sin consumir</th>
-              <th className="px-4 py-3">Condición comercial</th>
-              <th className="px-4 py-3">PDF</th>
+              <th className="px-4 py-3 text-center">Línea pactada</th>
+              <th className="px-4 py-3 text-center">Factura pendiente de pago</th>
+              <th className="px-4 py-3 text-center">Cheque por pagar</th>
+              <th className="px-4 py-3 text-center">Tarjeta de crédito por pagar</th>
+              <th className="px-4 py-3 text-center">Anticipos</th>
+              <th className="px-4 py-3 text-center">Línea disponible</th>
+              <th className="px-4 py-3 text-center">OCs sin consumir</th>
+              <th className="px-4 py-3 text-center">Condición comercial</th>
+              <th className="px-4 py-3 text-center">PDF</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -265,25 +265,25 @@ export default function GestionComercialProveedoresPanel() {
               };
               return (
                 <Fragment key={p.id}>
-                  <tr className="align-top">
+                  <tr className="align-middle">
                     <td className="px-4 py-4">
                       <div className="text-base font-extrabold text-primary">{p.nombre}</div>
                       <div className="text-[11px] text-muted-foreground">{p.rut}</div>
                     </td>
-                    <td className="px-4 py-4 text-right font-semibold tabular-nums">{conLinea ? clp(p.lineaPactada!) : <span className="font-normal text-muted-foreground">Sin línea</span>}</td>
-                    <td className="px-4 py-4 text-right tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
-                    <td className="px-4 py-4 text-right tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
-                    <td className="px-4 py-4 text-right tabular-nums" title="Compras pagadas con tarjeta de crédito, cuotas aún no pagadas (cuenta 2.1.1010.30.20 Tarjeta Visa Empresa)">
+                    <td className="px-4 py-4 text-center font-semibold tabular-nums">{conLinea ? clp(p.lineaPactada!) : <span className="font-normal text-muted-foreground">Sin línea</span>}</td>
+                    <td className="px-4 py-4 text-center tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
+                    <td className="px-4 py-4 text-center tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
+                    <td className="px-4 py-4 text-center tabular-nums" title="Compras pagadas con tarjeta de crédito, cuotas aún no pagadas (cuenta 2.1.1010.30.20 Tarjeta Visa Empresa)">
                       {cifra(p.tarjetaPendiente === undefined ? 0 : p.tarjetaPendiente, "tarjeta")}
                     </td>
-                    <td className="px-4 py-4 text-right tabular-nums" title="Anticipo a proveedores (cuenta 1.1.1040.50.02): suma a la línea disponible">
+                    <td className="px-4 py-4 text-center tabular-nums" title="Anticipo a proveedores (cuenta 1.1.1040.50.02): suma a la línea disponible">
                       {cifra(p.anticipos ?? null, "anticipo")}
                     </td>
-                    <td className="px-4 py-4 text-right">
+                    <td className="px-4 py-4 text-center">
                       {conLinea ? (
                         <>
                           <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
-                          <div className="mt-1.5 ml-auto h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
+                          <div className="mx-auto mt-1.5 h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
                             <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
                           </div>
                           <div className="mt-0.5 text-[11px] text-muted-foreground">
@@ -297,11 +297,11 @@ export default function GestionComercialProveedoresPanel() {
                         </>
                       )}
                     </td>
-                    <td className="px-4 py-4 text-right text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
+                    <td className="px-4 py-4 text-center text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
                       {cifra(p.ocsSinConsumir, "oc", "text-muted-foreground")}
                     </td>
-                    <td className="px-4 py-4 text-muted-foreground">{condicionLegible(p.condicionPago)}</td>
-                    <td className="px-4 py-4">
+                    <td className="px-4 py-4 text-center text-muted-foreground">{condicionLegible(p.condicionPago)}</td>
+                    <td className="px-4 py-4 text-center align-middle">
                       <button
                         type="button"
                         disabled
