@@ -5,12 +5,12 @@ import { readRange } from "@/lib/google-sheets";
 /**
  * Planilla «Movimientos Contables» (la deja el ETL de Defontana): una fila por línea de
  * comprobante del año. De ahí salen, sin llamar a la API, las líneas de las cuentas de
- * cheques por pagar y de anticipos a proveedores. Solo servidor (lee con la cuenta de servicio).
+ * cheques por pagar, anticipos a proveedores y tarjeta de crédito. Solo servidor (lee con la cuenta de servicio).
  */
 const SHEET_POR_DEFECTO = "1IGN_SaV7zKqwMRGc21N_avA-pyWtI4sY6IxnADbU9oU";
 const HOJA = "'Hoja 1'";
-const CUENTAS = new Set(["2110703003", "1110405002"]);
-const CLAVE = "base-contable:v1";
+const CUENTAS = new Set(["2110703003", "1110405002", "2110103020"]);
+const CLAVE = "base-contable:v2";
 const TTL_SEGUNDOS = 30 * 60;
 
 const num = (v: string | undefined) => {
