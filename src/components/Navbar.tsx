@@ -67,7 +67,7 @@ export default function Navbar() {
       ];
   // Gestión de Pedidos usa todo el ancho; el navbar acompaña ese mismo ancho.
   const ancho =
-    pathname.startsWith("/gestion-pedidos") || pathname.startsWith("/kpis")
+    pathname.startsWith("/gestion-pedidos") || pathname.startsWith("/kpis") || pathname.startsWith("/gestion-comercial-proveedores")
       ? "max-w-[1800px]"
       : "max-w-[1440px]";
 
