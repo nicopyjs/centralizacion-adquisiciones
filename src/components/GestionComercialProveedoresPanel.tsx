@@ -10,6 +10,7 @@ type DocPendiente = {
   monto: number;
   vence: string;
   esCheque: boolean;
+  esTarjeta?: boolean;
   oc?: string;
   centro?: string;
 };
@@ -23,6 +24,7 @@ type Proveedor = {
   ocsSinConsumir: number | null;
   facturasPendientes: number | null;
   chequesPendientes: number | null;
+  tarjetaPendiente?: number | null;
   anticipos?: number | null;
   anticiposDetalle?: { tipo: string; numero: string; monto: number; comprobante: string; fecha: string }[];
   ocs: OCSinConsumir[];
@@ -56,7 +58,7 @@ export default function GestionComercialProveedoresPanel() {
   const [calculandoElegido, setCalculandoElegido] = useState<string | null>(null);
   const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
   const [verComprobante, setVerComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
-  const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" | "anticipo" } | null>(null);
+  const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "tarjeta" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
     if (!silencioso) setCargando(true);
@@ -220,6 +222,7 @@ export default function GestionComercialProveedoresPanel() {
               <th className="px-4 py-3 text-right">Línea pactada</th>
               <th className="px-4 py-3 text-right">Factura (pendiente de pago)</th>
               <th className="px-4 py-3 text-right">Cheque (por pagar)</th>
+              <th className="px-4 py-3 text-right">Tarjeta de crédito (por pagar)</th>
               <th className="px-4 py-3 text-right">Anticipos</th>
               <th className="px-4 py-3 text-right">Línea disponible</th>
               <th className="px-4 py-3 text-right">OCs sin consumir</th>
@@ -230,13 +233,13 @@ export default function GestionComercialProveedoresPanel() {
           <tbody className="divide-y divide-border">
             {!lista && cargando && (
               <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
                   Calculando la línea con los datos de Defontana… puede tardar hasta un minuto.
                 </td>
               </tr>
             )}
             {lista?.map((p) => {
-              const partes = [p.facturasPendientes, p.chequesPendientes];
+              const partes = [p.facturasPendientes, p.chequesPendientes, p.tarjetaPendiente === undefined ? 0 : p.tarjetaPendiente];
               const completo = partes.every((x) => x !== null);
               const anticipos = p.anticipos ?? 0;
               const usada = partes.reduce<number>((a, x) => a + (x ?? 0), 0) - anticipos;
@@ -246,7 +249,7 @@ export default function GestionComercialProveedoresPanel() {
               const color = pct >= 90 ? "bg-red-600" : pct >= 70 ? "bg-amber-500" : "bg-emerald-600";
               const textoDisp = pct >= 90 ? "text-red-700" : pct >= 70 ? "text-amber-700" : "text-emerald-700";
               const hoy = new Date().toISOString().slice(0, 10);
-              const cifra = (v: number | null, col: "factura" | "cheque" | "oc" | "anticipo", extra = "") => {
+              const cifra = (v: number | null, col: "factura" | "cheque" | "tarjeta" | "oc" | "anticipo", extra = "") => {
                 if (v === null) return <span className="text-muted-foreground">sin dato</span>;
                 const activo = abierto?.id === p.id && abierto.col === col;
                 return (
@@ -270,6 +273,9 @@ export default function GestionComercialProveedoresPanel() {
                     <td className="px-4 py-4 text-right font-semibold tabular-nums">{conLinea ? clp(p.lineaPactada!) : <span className="font-normal text-muted-foreground">Sin línea</span>}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
+                    <td className="px-4 py-4 text-right tabular-nums" title="Compras pagadas con tarjeta de crédito, cuotas aún no pagadas (cuenta 2.1.1010.30.20 Tarjeta Visa Empresa)">
+                      {cifra(p.tarjetaPendiente === undefined ? 0 : p.tarjetaPendiente, "tarjeta")}
+                    </td>
                     <td className="px-4 py-4 text-right tabular-nums" title="Anticipo a proveedores (cuenta 1.1.1040.50.02): suma a la línea disponible">
                       {cifra(p.anticipos ?? null, "anticipo")}
                     </td>
@@ -308,7 +314,7 @@ export default function GestionComercialProveedoresPanel() {
                   </tr>
                   {p.avisos.length > 0 && (
                     <tr>
-                      <td colSpan={9} className="bg-amber-50 px-4 py-2 text-xs text-amber-900">
+                      <td colSpan={10} className="bg-amber-50 px-4 py-2 text-xs text-amber-900">
                         {p.avisos.map((a) => (
                           <div key={a}>⚠ {a}</div>
                         ))}
@@ -317,7 +323,7 @@ export default function GestionComercialProveedoresPanel() {
                   )}
                   {abierto?.id === p.id && (
                     <tr>
-                      <td colSpan={9} className="bg-muted/40 px-4 py-3">
+                      <td colSpan={10} className="bg-muted/40 px-4 py-3">
                         <div className="max-w-5xl">
                           {abierto.col === "oc" ? (
                             <>
@@ -452,13 +458,14 @@ export default function GestionComercialProveedoresPanel() {
                             })()
                           ) : (
                             (() => {
-                              const esCh = abierto.col === "cheque";
-                              const docs = p.documentos.filter((d) => d.esCheque === esCh);
+                              const esTar = abierto.col === "tarjeta";
+                              const esCh = abierto.col === "cheque" || esTar;
+                              const docs = p.documentos.filter((d) => (esTar ? !!d.esTarjeta : abierto.col === "cheque" ? d.esCheque : !d.esCheque && !d.esTarjeta));
                               const total = docs.reduce((a, d) => a + d.monto, 0);
                               return (
                                 <>
                                   <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                                    {esCh ? "Cheques por pagar" : "Facturas pendientes de pago"} ({docs.length})
+                                    {esTar ? "Cuotas de tarjeta de crédito por pagar" : esCh ? "Cheques por pagar" : "Facturas pendientes de pago"} ({docs.length})
                                   </h3>
                                   <table className="w-full text-xs">
                                     <thead className="text-left text-muted-foreground">
@@ -507,7 +514,9 @@ export default function GestionComercialProveedoresPanel() {
                                     )}
                                   </table>
                                   <p className="mt-1 text-[11px] text-muted-foreground">
-                                    Saldo contable por documento en Defontana. Un saldo negativo es un monto a favor.
+                                    {esTar
+                                      ? "Compras pagadas con tarjeta (comprobante Pago_Con_TC), por cuota: saldo aún no pagado a la tarjeta en la cuenta 2.1.1010.30.20 Tarjeta Visa Empresa."
+                                      : "Saldo contable por documento en Defontana. Un saldo negativo es un monto a favor."}
                                   </p>
                                 </>
                               );
@@ -525,7 +534,7 @@ export default function GestionComercialProveedoresPanel() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
+        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar − tarjeta de crédito por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
         Defontana.

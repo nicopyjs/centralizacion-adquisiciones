@@ -2268,6 +2268,8 @@ export async function productosActivos(): Promise<ProductoDefontana[]> {
 
 /** Cuenta contable «CHEQUES POR PAGAR» (plan de cuentas de NEB, verificado en producción). */
 const CUENTA_CHEQUES_POR_PAGAR = "2110703003";
+/** «TARJETA VISA EMPRESA» (2.1.1010.30.20): compras a proveedores pagadas con tarjeta de crédito (comprobante Pago_Con_TC, una partida por cuota). */
+const CUENTA_TARJETA = "2110103020";
 /** «Anticipo a proveedores» (1.1.1040.50.02): lo que ya se pagó por adelantado. */
 const CUENTA_ANTICIPOS = "1110405002";
 /** Estados de OC que todavía comprometen la línea mientras no se facture. */
@@ -2285,6 +2287,8 @@ export type DocPendienteProveedor = {
   /** "YYYY-MM-DD" del vencimiento más próximo de lo que se debe. */
   vence: string;
   esCheque: boolean;
+  /** Cuota de tarjeta de crédito por pagar (cuenta Tarjeta Visa Empresa). */
+  esTarjeta?: boolean;
   /** N° de la OC a la que está asociada la factura (si se encontró). */
   oc?: string;
   /** Nombre del centro de negocio de la(s) OC asociada(s). */
@@ -2308,6 +2312,8 @@ export type LineaProveedor = {
   ocsSinConsumir: number | null;
   facturasPendientes: number | null;
   chequesPendientes: number | null;
+  /** Cuotas de tarjeta de crédito por pagar (cuenta Tarjeta Visa Empresa). */
+  tarjetaPendiente: number | null;
   /** Anticipos a proveedores sin aplicar (suman a la línea disponible). */
   anticipos: number | null;
   anticiposDetalle: AnticipoDoc[];
@@ -2399,7 +2405,7 @@ export type LineaCheque = {
 export type BaseContable = { lineas: LineaCheque[]; hasta: string };
 
 /** Comprobantes que mueven las cuentas de cheques por pagar y de anticipos a proveedores. */
-const TIPOS_CON_ANTICIPO = ["Cheque por pagar", "EGRESO", "TRASPASO", "ADELANTO PROVEEDOR"];
+const TIPOS_CON_ANTICIPO = ["Cheque por pagar", "EGRESO", "TRASPASO", "ADELANTO PROVEEDOR", "Pago_Con_TC"];
 
 let memoCheques: { ts: number; clave: string; datos: Promise<LineaCheque[]> } | null = null;
 
@@ -2457,7 +2463,7 @@ function lineasDeCheques(base?: BaseContable): Promise<LineaCheque[]> {
         for (const [k, v] of lote.entries()) {
           const cab = cabs[i + k];
           for (const l of v.detail ?? []) {
-            if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR && l.accountCode !== CUENTA_ANTICIPOS) continue;
+            if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR && l.accountCode !== CUENTA_ANTICIPOS && l.accountCode !== CUENTA_TARJETA) continue;
             out.push({
               cuenta: l.accountCode,
               origen: cab.voucherType,
@@ -2532,6 +2538,29 @@ async function chequesPendientesProveedor(rut: string, base?: BaseContable): Pro
 }
 
 /**
+ * Cuotas de tarjeta de crédito por pagar a un proveedor (cuenta «Tarjeta Visa Empresa», por
+ * ficha): cada compra pagada con tarjeta (Pago_Con_TC) deja una partida por cuota, que se
+ * salda cuando se paga la tarjeta (EGRESO / TRASPASO). Saldo neto por cuota; solo las que
+ * aún tienen saldo a favor de la tarjeta.
+ */
+async function tarjetaPendienteProveedor(rut: string, base?: BaseContable): Promise<DocPendienteProveedor[]> {
+  const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
+  const porCuota = new Map<string, { tipo: string; numero: string; neto: number; vence: string }>();
+  for (const l of await lineasDeCheques(base)) {
+    if (rn(l.rut) !== rn(rut) || l.cuenta !== CUENTA_TARJETA) continue;
+    const clave = `${l.tipo}|${l.numero}`;
+    const c = porCuota.get(clave) ?? { tipo: l.tipo, numero: l.numero, neto: 0, vence: "" };
+    c.neto += l.neto;
+    if (l.vence) c.vence = l.vence;
+    porCuota.set(clave, c);
+  }
+  return Array.from(porCuota.values())
+    .filter((c) => c.neto > 0.5)
+    .map((c) => ({ cuenta: CUENTA_TARJETA, tipo: c.tipo, numero: c.numero, monto: c.neto, vence: c.vence, esCheque: false, esTarjeta: true }))
+    .sort((a, b) => a.vence.localeCompare(b.vence));
+}
+
+/**
  * Anticipos a un proveedor sin aplicar (cuenta «Anticipo a proveedores», por ficha): lo que
  * se le pagó por adelantado menos lo ya imputado a sus facturas. Sale de los comprobantes
  * EGRESO y TRASPASO del año en curso (lo anterior al 1 de enero no se lee).
@@ -2572,6 +2601,7 @@ export async function lineaDeProveedor(
     ocsSinConsumir: null,
     facturasPendientes: null,
     chequesPendientes: null,
+    tarjetaPendiente: null,
     anticipos: null,
     anticiposDetalle: [],
     ocs: [],
@@ -2580,6 +2610,7 @@ export async function lineaDeProveedor(
     avisos: [],
   };
 
+  let docsTarjeta: DocPendienteProveedor[] = [];
   const ocDeFactura = new Map<string, string>();
   const centroDeOC = new Map<string, string>();
   await Promise.all([
@@ -2604,6 +2635,14 @@ export async function lineaDeProveedor(
         res.documentos = [...res.documentos.filter((d) => !d.esCheque), ...cheques];
       } catch (e) {
         res.avisos.push(`Cheques por pagar: ${e instanceof Error ? e.message : "error de Defontana"}`);
+      }
+    })(),
+    (async () => {
+      try {
+        docsTarjeta = await tarjetaPendienteProveedor(rut, base);
+        res.tarjetaPendiente = docsTarjeta.reduce((a, d) => a + d.monto, 0);
+      } catch (e) {
+        res.avisos.push(`Tarjeta de crédito: ${e instanceof Error ? e.message : "error de Defontana"}`);
       }
     })(),
     (async () => {
@@ -2677,8 +2716,9 @@ export async function lineaDeProveedor(
       }
     })(),
   ]);
+  res.documentos.push(...docsTarjeta);
   for (const d of res.documentos) {
-    if (d.esCheque) continue;
+    if (d.esCheque || d.esTarjeta) continue;
     d.oc = ocDeFactura.get(d.numero);
     const centros = (d.oc ?? "").split(", ").map((n) => centroDeOC.get(n)).filter((c): c is string => !!c);
     d.centro = Array.from(new Set(centros)).join(", ") || undefined;
