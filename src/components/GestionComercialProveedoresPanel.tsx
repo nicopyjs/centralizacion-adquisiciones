@@ -21,6 +21,7 @@ type Proveedor = {
   ocsSinConsumir: number | null;
   facturasPendientes: number | null;
   chequesPendientes: number | null;
+  anticipos?: number | null;
   ocs: OCSinConsumir[];
   documentos: DocPendiente[];
   condicionPago: string;
@@ -101,6 +102,7 @@ export default function GestionComercialProveedoresPanel() {
               <th className="px-4 py-3 text-right">Línea pactada</th>
               <th className="px-4 py-3 text-right">Factura (pendiente de pago)</th>
               <th className="px-4 py-3 text-right">Cheque (por pagar)</th>
+              <th className="px-4 py-3 text-right">Anticipos</th>
               <th className="px-4 py-3 text-right">Línea disponible</th>
               <th className="px-4 py-3 text-right">OCs sin consumir</th>
               <th className="px-4 py-3">Condición comercial</th>
@@ -110,7 +112,7 @@ export default function GestionComercialProveedoresPanel() {
           <tbody className="divide-y divide-border">
             {!datos && cargando && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
                   Calculando la línea con los datos de Defontana… puede tardar hasta un minuto.
                 </td>
               </tr>
@@ -118,7 +120,8 @@ export default function GestionComercialProveedoresPanel() {
             {datos?.map((p) => {
               const partes = [p.facturasPendientes, p.chequesPendientes];
               const completo = partes.every((x) => x !== null);
-              const usada = partes.reduce<number>((a, x) => a + (x ?? 0), 0);
+              const anticipos = p.anticipos ?? 0;
+              const usada = partes.reduce<number>((a, x) => a + (x ?? 0), 0) - anticipos;
               const disponible = p.lineaPactada - usada;
               const pct = Math.min(100, Math.max(0, (usada / p.lineaPactada) * 100));
               const color = pct >= 90 ? "bg-red-600" : pct >= 70 ? "bg-amber-500" : "bg-emerald-600";
@@ -148,6 +151,9 @@ export default function GestionComercialProveedoresPanel() {
                     <td className="px-4 py-4 text-right font-semibold tabular-nums">{clp(p.lineaPactada)}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
                     <td className="px-4 py-4 text-right tabular-nums">{cifra(p.chequesPendientes, "cheque")}</td>
+                    <td className="px-4 py-4 text-right tabular-nums" title="Anticipo a proveedores (cuenta 1.1.1040.50.02): suma a la línea disponible">
+                      {p.anticipos == null ? <span className="text-muted-foreground">sin dato</span> : clp(p.anticipos)}
+                    </td>
                     <td className="px-4 py-4 text-right">
                       <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
                       <div className="mt-1.5 ml-auto h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
@@ -174,7 +180,7 @@ export default function GestionComercialProveedoresPanel() {
                   </tr>
                   {p.avisos.length > 0 && (
                     <tr>
-                      <td colSpan={8} className="bg-amber-50 px-4 py-2 text-xs text-amber-900">
+                      <td colSpan={9} className="bg-amber-50 px-4 py-2 text-xs text-amber-900">
                         {p.avisos.map((a) => (
                           <div key={a}>⚠ {a}</div>
                         ))}
@@ -183,7 +189,7 @@ export default function GestionComercialProveedoresPanel() {
                   )}
                   {abierto?.id === p.id && (
                     <tr>
-                      <td colSpan={8} className="bg-muted/40 px-4 py-3">
+                      <td colSpan={9} className="bg-muted/40 px-4 py-3">
                         <div className="max-w-5xl">
                           {abierto.col === "oc" ? (
                             <>
@@ -315,7 +321,7 @@ export default function GestionComercialProveedoresPanel() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar (cheques ya emitidos y aún no
+        Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, solo los del año en curso) (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
         Defontana.
