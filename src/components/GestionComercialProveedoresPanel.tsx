@@ -215,7 +215,7 @@ export default function GestionComercialProveedoresPanel() {
       {error && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
-        <table className="w-full min-w-[1000px] border-collapse text-sm">
+        <table className="w-full min-w-[1200px] border-collapse text-sm">
           <thead>
             <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground">
               <th className="px-4 py-3">Proveedor</th>
@@ -257,7 +257,7 @@ export default function GestionComercialProveedoresPanel() {
                     type="button"
                     onClick={() => setAbierto(activo ? null : { id: p.id, col })}
                     title="Clic para ver el detalle"
-                    className={`rounded px-1.5 py-0.5 tabular-nums underline decoration-dotted underline-offset-4 hover:bg-blue-50 hover:text-blue-800 ${activo ? "bg-blue-100 font-bold text-blue-900" : extra}`}
+                    className={`whitespace-nowrap rounded px-1.5 py-0.5 tabular-nums underline decoration-dotted underline-offset-4 hover:bg-blue-50 hover:text-blue-800 ${activo ? "bg-blue-100 font-bold text-blue-900" : extra}`}
                   >
                     {clp(v)} <span className="text-[9px]">{activo ? "▲" : "▼"}</span>
                   </button>
