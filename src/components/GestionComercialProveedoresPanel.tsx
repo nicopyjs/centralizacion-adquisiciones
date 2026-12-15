@@ -1,5 +1,6 @@
 "use client";
 
+import DialogoComprobante from "@/components/DialogoComprobante";
 import { Fragment, useCallback, useEffect, useState } from "react";
 
 type DocPendiente = {
@@ -54,6 +55,7 @@ export default function GestionComercialProveedoresPanel() {
   const [elegido, setElegido] = useState<Proveedor | null>(null);
   const [calculandoElegido, setCalculandoElegido] = useState<string | null>(null);
   const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
+  const [verComprobante, setVerComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
@@ -396,7 +398,28 @@ export default function GestionComercialProveedoresPanel() {
                                           <td className="py-1 pr-6 font-semibold tabular-nums">
                                             {d.tipo} {d.numero}
                                           </td>
-                                          <td className="pr-6">{d.comprobante || "—"}</td>
+                                          <td className="pr-6">
+                                            {(() => {
+                                              // «TRASPASO 241» → tipo + número; el año sale de la fecha del movimiento.
+                                              const m = /^(.+?)\s+(\d+)$/.exec(d.comprobante.trim());
+                                              if (!m || !/^\d{4}-/.test(d.fecha)) return d.comprobante || "—";
+                                              return (
+                                                <button
+                                                  type="button"
+                                                  title="Ver comprobante contable"
+                                                  onClick={() =>
+                                                    setVerComprobante({
+                                                      titulo: d.comprobante,
+                                                      consulta: `tipo=${encodeURIComponent(m[1])}&numero=${m[2]}&anio=${d.fecha.slice(0, 4)}`,
+                                                    })
+                                                  }
+                                                  className="rounded px-1 font-semibold text-blue-700 underline decoration-dotted underline-offset-4 hover:bg-blue-50"
+                                                >
+                                                  {d.comprobante}
+                                                </button>
+                                              );
+                                            })()}
+                                          </td>
                                           <td className="whitespace-nowrap pr-6 tabular-nums">{fecha(d.fecha)}</td>
                                           <td className="text-right tabular-nums">{clp(d.monto)}</td>
                                         </tr>
@@ -507,6 +530,9 @@ export default function GestionComercialProveedoresPanel() {
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
         Defontana.
       </p>
+      {verComprobante && (
+        <DialogoComprobante titulo={verComprobante.titulo} consulta={verComprobante.consulta} onCerrar={() => setVerComprobante(null)} />
+      )}
     </div>
   );
 }
