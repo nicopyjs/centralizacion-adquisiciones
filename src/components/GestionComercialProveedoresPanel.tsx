@@ -292,8 +292,9 @@ export default function GestionComercialProveedoresPanel() {
                         </>
                       ) : (
                         <>
-                          <div className="text-sm font-semibold text-muted-foreground">Sin línea pactada</div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">Deuda neta: {clp(usada)}</div>
+                          <div className="text-xs font-semibold text-muted-foreground">Deuda neta:</div>
+                          <div className="text-base font-extrabold tabular-nums text-primary">{clp(usada)}</div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">Sin línea pactada</div>
                         </>
                       )}
                     </td>
