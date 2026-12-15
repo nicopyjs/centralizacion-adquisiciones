@@ -2426,6 +2426,76 @@ async function conReintento<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
+type DetalleVoucher = {
+  accountCode?: string;
+  fileId?: string;
+  debit?: number;
+  credit?: number;
+  documentType?: string;
+  documentNumber?: string | number;
+  documentExpirationDate?: string | null;
+}[];
+
+/** Líneas de las cuentas de cheques, anticipos y tarjeta de un comprobante leído de la API. */
+function lineasDeVoucher(cab: { voucherType: string; number: number; date?: string }, detail: DetalleVoucher | undefined): LineaCheque[] {
+  const out: LineaCheque[] = [];
+  for (const l of detail ?? []) {
+    if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR && l.accountCode !== CUENTA_ANTICIPOS && l.accountCode !== CUENTA_TARJETA) continue;
+    out.push({
+      cuenta: l.accountCode,
+      origen: cab.voucherType,
+      fecha: (cab.date ?? "").slice(0, 10),
+      comp: `${cab.voucherType}|${cab.number}`,
+      rut: l.fileId ?? "",
+      tipo: l.documentType ?? "",
+      numero: String(l.documentNumber ?? "").replace(/\.0$/, ""),
+      neto: (Number(l.credit) || 0) - (Number(l.debit) || 0),
+      vence: (l.documentExpirationDate ?? "").slice(0, 10),
+    });
+  }
+  return out;
+}
+
+const rutNorm = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
+
+/**
+ * Líneas de cheques, anticipos y tarjeta con los comprobantes de ESTE proveedor releídos
+ * de la API. La planilla es una copia que se actualiza cada tanto: si contabilidad
+ * modifica un comprobante antiguo (p. ej. cambia el documento al que aplica un anticipo),
+ * la planilla sigue con la versión vieja. Releyendo los comprobantes donde sale el
+ * proveedor se ve el cambio al tiro. Si no hay planilla, todo ya viene de la API.
+ */
+async function lineasActualizadas(rut: string, base?: BaseContable): Promise<LineaCheque[]> {
+  const todas = await lineasDeCheques(base);
+  if (!base) return todas;
+  const comps = new Map<string, string>(); // comp → fecha
+  for (const l of todas) if (rutNorm(l.rut) === rutNorm(rut) && l.fecha < base.hasta) comps.set(l.comp, l.fecha);
+  const aLeer = Array.from(comps.entries()).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 150);
+  if (aLeer.length === 0) return todas;
+  const frescas: LineaCheque[] = [];
+  const leidos = new Set<string>();
+  for (let i = 0; i < aLeer.length; i += 8) {
+    await Promise.all(
+      aLeer.slice(i, i + 8).map(async ([comp, fecha]) => {
+        const [tipo, numero] = comp.split("|");
+        try {
+          const v = await conReintento(() =>
+            llamar<{ header?: { voucherType?: string; number?: number; date?: string } | null; detail?: DetalleVoucher }>(
+              `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(tipo)}&Number=${numero}&FiscalYear=${fecha.slice(0, 4)}&Isopening=false`
+            )
+          );
+          if (!v.header) return;
+          frescas.push(...lineasDeVoucher({ voucherType: v.header.voucherType ?? tipo, number: v.header.number ?? Number(numero), date: v.header.date ?? fecha }, v.detail));
+          leidos.add(comp);
+        } catch {
+          // si no se puede releer, queda la versión de la planilla
+        }
+      })
+    );
+  }
+  return [...todas.filter((l) => !leidos.has(l.comp)), ...frescas];
+}
+
 function lineasDeCheques(base?: BaseContable): Promise<LineaCheque[]> {
   const clave = base ? `base:${base.hasta}:${base.lineas.length}` : "api";
   if (memoCheques && memoCheques.clave === clave && Date.now() - memoCheques.ts < 5 * 60_000) return memoCheques.datos;
@@ -2461,21 +2531,7 @@ function lineasDeCheques(base?: BaseContable): Promise<LineaCheque[]> {
           )
         );
         for (const [k, v] of lote.entries()) {
-          const cab = cabs[i + k];
-          for (const l of v.detail ?? []) {
-            if (l.accountCode !== CUENTA_CHEQUES_POR_PAGAR && l.accountCode !== CUENTA_ANTICIPOS && l.accountCode !== CUENTA_TARJETA) continue;
-            out.push({
-              cuenta: l.accountCode,
-              origen: cab.voucherType,
-              fecha: (cab.date ?? "").slice(0, 10),
-              comp: `${cab.voucherType}|${cab.number}`,
-              rut: l.fileId ?? "",
-              tipo: l.documentType ?? "",
-              numero: String(l.documentNumber ?? "").replace(/\.0$/, ""),
-              neto: (Number(l.credit) || 0) - (Number(l.debit) || 0),
-              vence: (l.documentExpirationDate ?? "").slice(0, 10),
-            });
-          }
+          out.push(...lineasDeVoucher(cabs[i + k], v.detail));
         }
       }
       return out;
@@ -2511,11 +2567,11 @@ function lineasDeCheques(base?: BaseContable): Promise<LineaCheque[]> {
  * Cheques emitidos a un proveedor que aún no se cobran (lo que contabilidad ve en
  * «Cheques por pagar» por ficha): neto de cobros, con vencimiento desde hoy − 30 días.
  */
-async function chequesPendientesProveedor(rut: string, base?: BaseContable): Promise<DocPendienteProveedor[]> {
+async function chequesPendientesProveedor(rut: string, lineas: LineaCheque[]): Promise<DocPendienteProveedor[]> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
   const corte = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const porCheque = new Map<string, { tipo: string; numero: string; neto: number; vence: string }>();
-  for (const l of await lineasDeCheques(base)) {
+  for (const l of lineas) {
     if (rn(l.rut) !== rn(rut) || l.cuenta !== CUENTA_CHEQUES_POR_PAGAR) continue;
     if (l.origen === "TRASPASO" || (l.origen === "EGRESO" && l.fecha < corte)) continue;
     const clave = `${l.tipo}|${l.numero}`;
@@ -2543,10 +2599,10 @@ async function chequesPendientesProveedor(rut: string, base?: BaseContable): Pro
  * salda cuando se paga la tarjeta (EGRESO / TRASPASO). Saldo neto por cuota; solo las que
  * aún tienen saldo a favor de la tarjeta.
  */
-async function tarjetaPendienteProveedor(rut: string, base?: BaseContable): Promise<DocPendienteProveedor[]> {
+async function tarjetaPendienteProveedor(rut: string, lineas: LineaCheque[]): Promise<DocPendienteProveedor[]> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
   const porCuota = new Map<string, { tipo: string; numero: string; neto: number; vence: string }>();
-  for (const l of await lineasDeCheques(base)) {
+  for (const l of lineas) {
     if (rn(l.rut) !== rn(rut) || l.cuenta !== CUENTA_TARJETA) continue;
     const clave = `${l.tipo}|${l.numero}`;
     const c = porCuota.get(clave) ?? { tipo: l.tipo, numero: l.numero, neto: 0, vence: "" };
@@ -2565,10 +2621,10 @@ async function tarjetaPendienteProveedor(rut: string, base?: BaseContable): Prom
  * se le pagó por adelantado menos lo ya imputado a sus facturas. Sale de los comprobantes
  * EGRESO y TRASPASO del año en curso (lo anterior al 1 de enero no se lee).
  */
-async function anticiposProveedor(rut: string, base?: BaseContable): Promise<{ total: number; detalle: AnticipoDoc[] }> {
+async function anticiposProveedor(rut: string, lineas: LineaCheque[]): Promise<{ total: number; detalle: AnticipoDoc[] }> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
   const porDoc = new Map<string, AnticipoDoc>();
-  for (const l of await lineasDeCheques(base)) {
+  for (const l of lineas) {
     if (l.cuenta !== CUENTA_ANTICIPOS || rn(l.rut) !== rn(rut)) continue;
     const clave = `${l.tipo}|${l.numero}`;
     const d = porDoc.get(clave) ?? { tipo: l.tipo, numero: l.numero, monto: 0, comprobante: "", fecha: "" };
@@ -2611,6 +2667,8 @@ export async function lineaDeProveedor(
   };
 
   let docsTarjeta: DocPendienteProveedor[] = [];
+  const lineasProv = lineasActualizadas(rut, base);
+  lineasProv.catch(() => {}); // el error se informa en cada parte que la usa
   const ocDeFactura = new Map<string, string>();
   const centroDeOC = new Map<string, string>();
   await Promise.all([
@@ -2627,9 +2685,10 @@ export async function lineaDeProveedor(
     })(),
     (async () => {
       try {
-        const cheques = await chequesPendientesProveedor(rut, base);
+        const lineas = await lineasProv;
+        const cheques = await chequesPendientesProveedor(rut, lineas);
         res.chequesPendientes = cheques.reduce((a, d) => a + d.monto, 0);
-        const ant = await anticiposProveedor(rut, base);
+        const ant = await anticiposProveedor(rut, lineas);
         res.anticipos = ant.total;
         res.anticiposDetalle = ant.detalle;
         res.documentos = [...res.documentos.filter((d) => !d.esCheque), ...cheques];
@@ -2639,7 +2698,7 @@ export async function lineaDeProveedor(
     })(),
     (async () => {
       try {
-        docsTarjeta = await tarjetaPendienteProveedor(rut, base);
+        docsTarjeta = await tarjetaPendienteProveedor(rut, await lineasProv);
         res.tarjetaPendiente = docsTarjeta.reduce((a, d) => a + d.monto, 0);
       } catch (e) {
         res.avisos.push(`Tarjeta de crédito: ${e instanceof Error ? e.message : "error de Defontana"}`);
