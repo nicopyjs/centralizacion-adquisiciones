@@ -6,6 +6,7 @@ import {
   buscarOCsDeProveedor,
   recepcionOC,
 } from "@/lib/defontana";
+import { estadosAsociablesDelUsuario } from "@/lib/permisos-oc";
 import { pdfDeOCDelPedido } from "@/lib/oc-pdf";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
 import {
@@ -59,8 +60,9 @@ export async function GET(request: Request) {
     if (proveedor) {
       if (proveedor.length < 2) return NextResponse.json({ ordenes: [] });
       const todas = await buscarOCsDeProveedor(proveedor);
+      const permitidos = await estadosAsociablesDelUsuario();
       const ordenes = todas
-        .filter((o) => ESTADOS_OC_ASOCIABLES.includes(o.estado))
+        .filter((o) => permitidos.includes(o.estado))
         .map((o) => ({
           ...o,
           otroPedido: otroPedidoDeLaOC(rows, String(o.numero), pedidoId),
@@ -81,7 +83,7 @@ export async function GET(request: Request) {
         proveedor: oc.proveedorNombre,
         fecha: oc.fecha,
         estado: oc.estadoTexto,
-        asociable: ESTADOS_OC_ASOCIABLES.includes(oc.estadoTexto),
+        asociable: (await estadosAsociablesDelUsuario()).includes(oc.estadoTexto),
         otroPedido: otroPedidoDeLaOC(rows, String(numero), pedidoId),
         codigos: oc.lineas.map((l) => l.codigo),
       });
@@ -226,7 +228,8 @@ export async function POST(request: Request) {
         );
       }
       proveedorOC = oc.proveedorNombre;
-      if (!ESTADOS_OC_ASOCIABLES.includes(oc.estadoTexto)) {
+      const permitidos = await estadosAsociablesDelUsuario();
+      if (!permitidos.includes(oc.estadoTexto)) {
         return NextResponse.json(
           {
             error: `La OC ${numero} está «${oc.estadoTexto}». Solo se asocian OC en estado ${ESTADOS_OC_ASOCIABLES.join(" o ")}.`,
