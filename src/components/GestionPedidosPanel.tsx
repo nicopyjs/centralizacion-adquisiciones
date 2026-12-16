@@ -4825,7 +4825,10 @@ function DialogoDetalleOC({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {datos.documentos.map((d, i) => (
+                      {datos.documentos.map((d, i) => {
+                        const conSigno = (n: number) =>
+                          /^NC|nota de cr/i.test(d.tipo) && n !== 0 ? `-${clp(Math.abs(n))}` : clp(n);
+                        return (
                         <tr key={`${d.tipo}-${d.numero}-${i}`}>
                           <td className="px-3 py-2">{d.tipo || "—"}</td>
                           <td className="px-3 py-2 font-semibold tabular-nums">
@@ -4850,14 +4853,15 @@ function DialogoDetalleOC({
                           <td className="px-3 py-2">{d.proveedor || "—"}</td>
                           <td className="px-3 py-2 tabular-nums">{fecha(d.fecha)}</td>
                           <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                            {d.neto !== null ? clp(d.neto) : "—"}
+                            {d.neto !== null ? conSigno(d.neto) : "—"}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                            {d.iva !== null ? clp(d.iva) : "—"}
+                            {d.iva !== null ? conSigno(d.iva) : "—"}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{clp(d.total)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{conSigno(d.total)}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                     <tfoot className="border-t-2 border-border bg-muted/60 font-bold">
                       <tr>
