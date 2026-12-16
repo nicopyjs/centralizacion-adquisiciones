@@ -7529,10 +7529,11 @@ function Detalle({
                               <button
                                 type="button"
                                 onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId, solo: "facturas" })}
-                                title="Ver las facturas de la OC"
+                                title={d.notasCredito > 0 ? "Ver las facturas y notas de crédito de la OC" : "Ver las facturas de la OC"}
                                 className={`${chip} ${si} cursor-pointer hover:bg-emerald-50 hover:underline`}
                               >
                                 ✓ {d.facturas} factura{d.facturas > 1 ? "s" : ""}
+                                {d.notasCredito > 0 && <span className="text-red-700"> y {d.notasCredito} NC</span>}
                               </button>
                             ) : (
                               <span className={`${chip} ${no}`}>Sin factura</span>
@@ -7583,28 +7584,18 @@ function Detalle({
                                 {diferenciaIngreso(d) === 0 ? "✓" : "⚠"} FA-PE {difConSigno(diferenciaIngreso(d) ?? 0)}
                               </span>
                             )}
-                            {d.notasCredito > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId, solo: "facturas" })}
-                                title="Ver las facturas y notas de crédito de la OC"
-                                className={`${chip} cursor-pointer bg-white text-red-700 ring-red-500 hover:bg-red-50 hover:underline`}
-                              >
-                                {d.notasCredito} NC
-                              </button>
-                            )}
                             {d.facturas > 0 &&
                               (() => {
                                 const p = d.pago;
                                 const pagada = !!p && p.parciales === 0 && p.impagas === 0;
                                 const pendiente = !!p && !pagada && p.pagadas === 0 && p.parciales === 0;
                                 const estilo = !p
-                                  ? "bg-slate-200 text-slate-700 ring-slate-400"
+                                  ? "bg-white/60 text-slate-600 ring-slate-400"
                                   : pagada
-                                    ? "bg-emerald-600 text-white ring-emerald-800"
+                                    ? "bg-white text-emerald-800 ring-emerald-600"
                                     : pendiente
-                                      ? "bg-red-600 text-white ring-red-800"
-                                      : "bg-amber-500 text-amber-950 ring-amber-700";
+                                      ? "bg-white text-red-700 ring-red-500"
+                                      : "bg-amber-100 text-amber-900 ring-amber-600";
                                 return (
                                   <button
                                     type="button"
@@ -7614,7 +7605,7 @@ function Detalle({
                                         ? `Clic para ver la factura, sus vencimientos y cómo se pagó. Estado según el saldo contable de Defontana: ${p.pagadas} pagada(s), ${p.parciales} con pago parcial, ${p.impagas} sin pagar. Saldo por pagar: ${clp(p.saldo)}.`
                                         : "Defontana no entregó el saldo de la factura (a veces su servicio de facturación no responde). Clic para reintentar."
                                     }
-                                    className={`${chip} cursor-pointer px-2.5 py-1 text-xs uppercase tracking-wide shadow-sm hover:brightness-110 ${estilo}`}
+                                    className={`${chip} cursor-pointer uppercase hover:underline ${estilo}`}
                                   >
                                     {!p
                                       ? "Estado factura: sin dato"
