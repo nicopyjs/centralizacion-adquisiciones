@@ -2022,7 +2022,10 @@ export type ResumenDocsOC = {
   pedidas: number;
   recibidas: number;
   /** Cantidad pedida y recibida de cada artículo de la OC, por código (suma si el código se repite). */
-  lineas: Record<string, { pedida: number; recibida: number }>;
+  lineas: Record<
+    string,
+    { pedida: number; recibida: number; /** Neto de la línea(s), ya con descuento. */ monto: number; precioVaria?: boolean }
+  >;
   /**
    * Estado de pago de las facturas (sin notas de crédito), según el saldo contable de
    * Purchase/List (accoutingBalance: 0 = pagada). null si no hay facturas o no se pudo leer.
@@ -2235,7 +2238,7 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
             emissionDate?: string;
             amountTotal?: number;
             providerInfo?: { name?: string | null } | null;
-            purchaseOrderDetail?: { productId?: string; quantity?: number; receivedQuantity?: number }[];
+            purchaseOrderDetail?: { productId?: string; quantity?: number; receivedQuantity?: number; amount?: number }[];
           } | null;
         }>(`/api/PurchaseOrder/Get?Number=${numero}`);
         const o = r.purchaseOrderData;
@@ -2249,7 +2252,10 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
             res.recibidas += Number(l.receivedQuantity) || 0;
             const cod = (l.productId ?? "").trim();
             if (cod) {
-              const a = res.lineas[cod] ?? { pedida: 0, recibida: 0 };
+              const a = res.lineas[cod] ?? { pedida: 0, recibida: 0, monto: 0 };
+              const unit = Number(l.quantity) > 0 ? (Number(l.amount) || 0) / Number(l.quantity) : 0;
+              if (a.pedida > 0 && Math.abs(unit - a.monto / a.pedida) > 1) a.precioVaria = true;
+              a.monto += Number(l.amount) || 0;
               a.pedida += Number(l.quantity) || 0;
               a.recibida += Number(l.receivedQuantity) || 0;
               res.lineas[cod] = a;

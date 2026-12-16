@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ChatPedido, { InsigniaChat, useChatNoLeidos } from "@/components/ChatPedido";
 import CorreoFaltante from "@/components/CorreoFaltante";
 import ReportarCorreo from "@/components/ReportarCorreo";
@@ -268,32 +268,71 @@ function EditorEtiquetas({
   );
 }
 
-/** Lo que el servidor entrega de una OC a un solicitante (sin montos). */
+/** Lo que el servidor entrega de una OC a un solicitante. */
 type InfoOC = {
   proveedor: string;
   estado: string;
   fecha: string;
   facturas: number;
   inventario: Record<string, number>;
-  lineas: Record<string, { pedida: number; recibida: number }>;
+  lineas: Record<string, { pedida: number; recibida: number; precio?: number; precioVaria?: boolean }>;
 };
 
-function colorEstadoOC(estado?: string): string {
+const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
+
+/** Precio en la OC de un artículo del pedido; null si no hay OC, precio o está anulado. */
+function precioDe(it: PedidoItem, ocs: Record<string, InfoOC | null>) {
+  if (it.anulado || !it.ocAsociada) return null;
+  const l = ocs[it.ocAsociada]?.lineas[it.codigo];
+  if (!l?.precio) return null;
+  // Si la OC compró menos que lo pedido, el total es por lo que trae la OC.
+  const cantidad = Math.min(it.cantidad, l.pedida);
+  return { unitario: l.precio, total: l.precio * cantidad, cantidad, varia: l.precioVaria === true };
+}
+
+/** Texto del solicitante con los enlaces acortados al nombre del sitio. */
+function ConEnlaces({ texto }: { texto: string }) {
+  return (
+    <>
+      {texto.split(/(https?:\/\/\S+)/g).map((parte, i) => {
+        if (i % 2 === 0) return parte;
+        let sitio = "enlace";
+        try {
+          sitio = new URL(parte).hostname.replace(/^www\./, "");
+        } catch {
+          // URL mal escrita: queda como «enlace»
+        }
+        return (
+          <a
+            key={i}
+            href={parte}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={parte}
+            className="font-semibold text-accent hover:underline"
+          >
+            {sitio} ↗
+          </a>
+        );
+      })}
+    </>
+  );
+}
+
+function bordeEstadoOC(estado?: string): string {
   switch (estado) {
     case "Completamente Recepcionado":
-      return "border-[#15803d] bg-[#dcfce7]";
+      return "border-l-[#15803d]";
     case "Parcialmente Recepcionado":
-      return "border-[#c2410c] bg-[#ffedd5]";
+      return "border-l-[#c2410c]";
     case "Aprobado":
-      return "border-[#1d4ed8] bg-[#dbeafe]";
+      return "border-l-[#1d4ed8]";
     case "Ingresado":
-      return "border-[#a16207] bg-[#fef9c3]";
-    case "Cerrado":
-      return "border-[#52525b] bg-[#e4e4e7]";
+      return "border-l-[#a16207]";
     case "Anulado":
-      return "border-[#b91c1c] bg-[#fee2e2]";
+      return "border-l-[#b91c1c]";
     default:
-      return "border-border bg-card";
+      return "border-l-[#71717a]";
   }
 }
 
@@ -302,9 +341,9 @@ function colorEstadoOC(estado?: string): string {
  * artículo llegó según la OC y si hay factura, parte de entrada (PE_CD / PE).
  */
 function FranjaOC({ it, info }: { it: PedidoItem; info: InfoOC | null | undefined }) {
-  const chip = "rounded-full px-2 py-0.5 text-[11px] font-bold ring-1";
-  const si = "bg-white text-emerald-800 ring-emerald-600";
-  const no = "bg-white/60 text-slate-600 ring-slate-400";
+  const chip = "rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1";
+  const si = "bg-card text-emerald-800 ring-emerald-600/50";
+  const no = "text-muted-foreground ring-border";
   const l = info?.lineas[it.codigo];
   const llegada =
     l && l.pedida > 0
@@ -313,41 +352,37 @@ function FranjaOC({ it, info }: { it: PedidoItem; info: InfoOC | null | undefine
   const n = (x: number) => x.toLocaleString("es-CL");
   return (
     <p
-      className={`mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border-2 px-3 py-1.5 text-xs text-slate-800 ${
-        llegada?.estado === "completo" ? colorEstadoOC("Completamente Recepcionado") : colorEstadoOC(info?.estado)
-      }`}
+      className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border-l-4 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground ${bordeEstadoOC(
+        llegada?.estado === "completo" ? "Completamente Recepcionado" : info?.estado
+      )}`}
     >
-      <span>
-        <span className="font-bold">OC {it.ocAsociada}</span>
+      <span className="font-bold text-primary">
+        OC {it.ocAsociada}
         {info === undefined ? " · consultando…" : info === null ? " · no disponible" : ""}
       </span>
       {info && (
         <>
+          <span className="font-semibold text-card-foreground">{info.proveedor || "—"}</span>
           <span>
-            Proveedor: <span className="font-semibold">{info.proveedor || "—"}</span>
+            {info.estado}
+            {info.fecha && ` · ${info.fecha.split("-").reverse().join("-")}`}
           </span>
-          {info.fecha && <span>Fecha: <span className="font-semibold">{info.fecha.split("-").reverse().join("-")}</span></span>}
-          <span>
-            Estado: <span className="font-semibold">{info.estado}</span>
-          </span>
-          {llegada && (
-            <span
-              className={`${chip} ring-2 ${
-                llegada.estado === "completo"
-                  ? "bg-white text-emerald-800 ring-emerald-700"
+          <span className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+            {llegada && (
+              <span
+                className={`${chip} ${
+                  llegada.estado === "completo"
+                    ? "bg-card text-emerald-800 ring-emerald-600/50"
+                    : "bg-card text-amber-800 ring-amber-600/50"
+                }`}
+              >
+                {llegada.estado === "completo"
+                  ? `✓ Llegó ${n(llegada.recibida)} de ${n(llegada.pedida)}`
                   : llegada.estado === "parcial"
-                    ? "bg-amber-100 text-amber-900 ring-amber-700"
-                    : "bg-red-100 text-red-800 ring-red-600"
-              }`}
-            >
-              {llegada.estado === "completo"
-                ? `✓ Llegó completo · ${n(llegada.recibida)} de ${n(llegada.pedida)}`
-                : llegada.estado === "parcial"
-                  ? `⚠ Llegó parcial · ${n(llegada.recibida)} de ${n(llegada.pedida)}`
-                  : `⚠ Falta por llegar · 0 de ${n(llegada.pedida)}`}
-            </span>
-          )}
-          <span className="flex flex-wrap items-center gap-1.5">
+                    ? `Llegó ${n(llegada.recibida)} de ${n(llegada.pedida)}`
+                    : `Por llegar · 0 de ${n(llegada.pedida)}`}
+              </span>
+            )}
             <span className={`${chip} ${info.facturas > 0 ? si : no}`}>
               {info.facturas > 0 ? `✓ ${info.facturas} factura${info.facturas > 1 ? "s" : ""}` : "Sin factura"}
             </span>
@@ -359,6 +394,97 @@ function FranjaOC({ it, info }: { it: PedidoItem; info: InfoOC | null | undefine
         </>
       )}
     </p>
+  );
+}
+
+const COLUMNAS = "md:grid-cols-[minmax(0,1fr)_110px_110px_130px_130px]";
+
+/** Artículos del pedido: en el teléfono son tarjetas y en pantalla ancha, filas. */
+function Articulos({ items, ocs }: { items: PedidoItem[]; ocs: Record<string, InfoOC | null> }) {
+  const vigentes = items.filter((it) => !it.anulado);
+  const precios = vigentes.map((it) => precioDe(it, ocs)).filter((p) => p !== null);
+  const total = precios.reduce((a, p) => a + p.total, 0);
+  const rotulo = "text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
+  return (
+    <section className="mt-4 overflow-hidden rounded-lg border border-border">
+      <div className={`hidden gap-x-3 bg-muted/60 px-3 py-2 md:grid ${COLUMNAS} ${rotulo}`}>
+        <span>Artículo</span>
+        <span className="text-right">Cantidad</span>
+        <span>Estado</span>
+        <span className="text-right">Precio unit. neto</span>
+        <span className="text-right">Total neto</span>
+      </div>
+      <ul className="divide-y divide-border">
+        {items.map((it, i) => {
+          const e = ESTADOS[estadoLinea(it)];
+          const p = precioDe(it, ocs);
+          const sinPrecio = it.ocAsociada && ocs[it.ocAsociada] === undefined && !it.anulado ? "…" : "—";
+          const recepcion = [
+            it.cantidadRecibida !== null &&
+              `Recibido ${it.cantidadRecibida.toLocaleString("es-CL")} ${it.unidad}`,
+            it.recepcionadoPor && `por ${it.recepcionadoPor}`,
+            it.fechaRecepcionBodega && `en bodega el ${formatFecha(it.fechaRecepcionBodega)}`,
+            it.fechaEntregaSolicitante && `· entregado el ${formatFecha(it.fechaEntregaSolicitante)}`,
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <li key={i} className="px-3 py-3 text-sm">
+              <div className={`grid grid-cols-2 items-start gap-x-3 gap-y-2 ${COLUMNAS}`}>
+                <div className="col-span-2 min-w-0 md:col-span-1">
+                  <p className={`font-semibold text-card-foreground ${it.anulado ? "line-through opacity-60" : ""}`}>
+                    {it.nombre}
+                  </p>
+                  {it.anulado && it.motivoAnulacion && (
+                    <p className="text-xs text-destructive">Motivo: {it.motivoAnulacion}</p>
+                  )}
+                  {it.comentarioArticulo && (
+                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                      <ConEnlaces texto={it.comentarioArticulo} />
+                    </p>
+                  )}
+                  {recepcion && <p className="mt-0.5 text-xs text-muted-foreground">{recepcion}</p>}
+                </div>
+                <p className="tabular-nums md:text-right">
+                  <span className={`block md:hidden ${rotulo}`}>Cantidad</span>
+                  {it.cantidad.toLocaleString("es-CL")} {it.unidad}
+                </p>
+                <p>
+                  <span className={`block md:hidden ${rotulo}`}>Estado</span>
+                  <span className={`rounded-full px-2 py-px text-[11px] font-semibold ${e.chip}`}>{e.label}</span>
+                </p>
+                <p className="tabular-nums md:text-right">
+                  <span className={`block md:hidden ${rotulo}`}>Precio unit. neto</span>
+                  {p ? clp(p.unitario) : <span className="text-muted-foreground">{sinPrecio}</span>}
+                  {p?.varia && <span className="block text-[11px] text-muted-foreground">promedio</span>}
+                </p>
+                <p className="font-bold tabular-nums text-primary md:text-right">
+                  <span className={`block md:hidden ${rotulo}`}>Total neto</span>
+                  {p ? clp(p.total) : <span className="font-normal text-muted-foreground">{sinPrecio}</span>}
+                  {p && p.cantidad !== it.cantidad && (
+                    <span className="block text-[11px] font-normal text-muted-foreground">
+                      por {p.cantidad.toLocaleString("es-CL")} en la OC
+                    </span>
+                  )}
+                </p>
+              </div>
+              {it.ocAsociada && <FranjaOC it={it} info={ocs[it.ocAsociada]} />}
+            </li>
+          );
+        })}
+      </ul>
+      {precios.length > 0 && (
+        <div className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 border-t border-border bg-muted/60 px-3 py-2.5">
+          <span className="text-xs text-muted-foreground">
+            {precios.length === vigentes.length
+              ? "Todos los artículos con precio"
+              : `${precios.length} de ${vigentes.length} artículos con precio (el resto aún sin OC o sin monto)`}
+          </span>
+          <span className={rotulo}>Total neto del pedido</span>
+          <span className="text-lg font-extrabold tabular-nums text-primary">{clp(total)}</span>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1107,6 +1233,10 @@ export default function MisPedidosPanel() {
                     )}
                   </dl>
 
+                  {p.sinCorreo && <CorreoFaltante folio={p.pedidoId} />}
+
+                  <Articulos items={p.items} ocs={ocInfos} />
+
                   <EditorEtiquetas
                     pedido={p}
                     sugerencias={opciones.etiquetas}
@@ -1116,150 +1246,23 @@ export default function MisPedidosPanel() {
                     }
                   />
 
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={() => repetir(p)}
-                      className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted"
-                    >
-                      Repetir pedido
-                    </button>
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      Copia este pedido en Enviar Pedido para ajustarlo y enviarlo.
-                    </span>
-                  </div>
-
                   <ChatPedido
                     folio={p.pedidoId}
                     rol="solicitante"
                     sinLeer={noLeidos[p.pedidoId] ?? 0}
                     onActividad={refrescarNoLeidos}
                   />
-                  {p.sinCorreo && <CorreoFaltante folio={p.pedidoId} />}
-                  <ReportarCorreo folio={p.pedidoId} />
 
-                  <ul className="mt-4 space-y-2 md:hidden">
-                    {p.items.map((it, i) => {
-                      const e = ESTADOS[estadoLinea(it)];
-                      return (
-                        <li
-                          key={i}
-                          className="rounded-lg border border-border bg-background p-3 text-sm"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span
-                              className={`min-w-0 font-semibold text-card-foreground ${
-                                it.anulado ? "line-through opacity-60" : ""
-                              }`}
-                            >
-                              {it.nombre}
-                            </span>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-px text-[11px] font-semibold ${e.chip}`}
-                            >
-                              {e.label}
-                            </span>
-                          </div>
-                          {it.comentarioArticulo && (
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {it.comentarioArticulo}
-                            </p>
-                          )}
-                          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                            <Dato label="Pedido">
-                              {it.cantidad.toLocaleString("es-CL")} {it.unidad}
-                            </Dato>
-                            <Dato label="Recibido">
-                              {it.cantidadRecibida === null
-                                ? "—"
-                                : `${it.cantidadRecibida.toLocaleString("es-CL")} ${it.unidad}`}
-                            </Dato>
-                            <Dato label="Recibido por">{it.recepcionadoPor || "—"}</Dato>
-                            <Dato label="Recepción bodega">
-                              {formatFecha(it.fechaRecepcionBodega)}
-                            </Dato>
-                            <Dato label="Entrega">
-                              {formatFecha(it.fechaEntregaSolicitante)}
-                            </Dato>
-                          </dl>
-                          {it.ocAsociada && <FranjaOC it={it} info={ocInfos[it.ocAsociada]} />}
-                        </li>
-                      );
-                    })}
-                  </ul>
-
-                  <div className="mt-4 hidden overflow-x-auto md:block">
-                    <table className="w-full min-w-[760px] text-left text-sm">
-                      <thead>
-                        <tr className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          <th className="py-1.5 pr-3">Artículo</th>
-                          <th className="px-3 py-1.5">Pedido</th>
-                          <th className="px-3 py-1.5">Recibido</th>
-                          <th className="px-3 py-1.5">Estado</th>
-                          <th className="px-3 py-1.5">Recibido por</th>
-                          <th className="px-3 py-1.5">Recepción bodega</th>
-                          <th className="py-1.5 pl-3">Entrega</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {p.items.map((it, i) => {
-                          const e = ESTADOS[estadoLinea(it)];
-                          return (
-                            <Fragment key={i}>
-                            <tr className="border-t border-border align-top">
-                              <td className="py-2 pr-3">
-                                <span className={it.anulado ? "line-through opacity-60" : ""}>
-                                  {it.nombre}
-                                </span>
-                                {it.anulado && it.motivoAnulacion && (
-                                  <span className="block text-xs text-destructive">
-                                    Motivo: {it.motivoAnulacion}
-                                  </span>
-                                )}
-                                {it.comentarioArticulo && (
-                                  <span className="block text-xs text-muted-foreground">
-                                    {it.comentarioArticulo}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-2">
-                                {it.cantidad.toLocaleString("es-CL")}{" "}
-                                {it.unidad}
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-2">
-                                {it.cantidadRecibida === null
-                                  ? "—"
-                                  : `${it.cantidadRecibida.toLocaleString("es-CL")} ${it.unidad}`}
-                              </td>
-                              <td className="px-3 py-2">
-                                <span
-                                  className={`rounded-full px-2 py-px text-[11px] font-semibold ${e.chip}`}
-                                >
-                                  {e.label}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2">
-                                {it.recepcionadoPor || "—"}
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-2">
-                                {formatFecha(it.fechaRecepcionBodega)}
-                              </td>
-                              <td className="whitespace-nowrap py-2 pl-3">
-                                {formatFecha(it.fechaEntregaSolicitante)}
-                              </td>
-                            </tr>
-                            {it.ocAsociada && (
-                              <tr>
-                                <td colSpan={7} className="pb-2">
-                                  <FranjaOC it={it} info={ocInfos[it.ocAsociada]} />
-                                </td>
-                              </tr>
-                            )}
-                            </Fragment>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  <div className="flex flex-wrap items-start gap-x-2">
+                    <button
+                      type="button"
+                      onClick={() => repetir(p)}
+                      title="Copia este pedido en Enviar Pedido para ajustarlo y enviarlo."
+                      className="mt-2 inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted"
+                    >
+                      Repetir pedido
+                    </button>
+                    <ReportarCorreo folio={p.pedidoId} />
                   </div>
                 </div>
               )}
