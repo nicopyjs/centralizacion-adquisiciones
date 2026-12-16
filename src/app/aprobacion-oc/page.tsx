@@ -1,4 +1,5 @@
 import AprobacionOCPanel from "@/components/AprobacionOCPanel";
+import TodasLasConsultas from "@/components/TodasLasConsultas";
 
 export const metadata = {
   title: "Aprobación OC | Centralización Adquisiciones",
@@ -17,6 +18,7 @@ export default function AprobacionOCPage() {
         </p>
       </header>
       <AprobacionOCPanel />
+      <TodasLasConsultas />
     </div>
   );
 }

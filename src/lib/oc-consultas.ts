@@ -62,3 +62,9 @@ export async function marcarConsulta(
 export async function aclararConsulta(numero: number, linea: number): Promise<void> {
   await db().hdel(k(numero), String(linea));
 }
+
+/** N° de todas las OC que tienen una consulta abierta o un historial guardado. */
+export async function ocsConConsultas(): Promise<number[]> {
+  const claves = await db().keys("occonsulta:*");
+  return Array.from(new Set(claves.map((c) => Number(c.split(":").pop())).filter(Boolean)));
+}

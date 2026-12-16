@@ -5,7 +5,15 @@ import { DESTINATARIO_ADQUISICIONES } from "@/lib/correos";
 import { detalleOC } from "@/lib/defontana";
 import { GoogleAuthError, enviarCorreo, getGoogleEmail } from "@/lib/google-oauth";
 import { ocsPorAprobar } from "@/lib/oc-aprobacion";
-import { aclararConsulta, leerConsultas, marcarConsulta, registrarEvento } from "@/lib/oc-consultas";
+import {
+  aclararConsulta,
+  leerConsultas,
+  leerHistorial,
+  marcarConsulta,
+  ocsConConsultas,
+  registrarEvento,
+} from "@/lib/oc-consultas";
+import { perfilDeEmail } from "@/lib/usuarios";
 import { pdfDeOCConPedido } from "@/lib/oc-pdf-sello";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +57,38 @@ async function acceso(numero: number) {
   const oc = (await ocsPorAprobar(areas)).find((o) => o.numero === numero);
   if (!oc) return { fallo: error("OC no encontrada entre tus pendientes.", 404) };
   return { email, oc };
+}
+
+/**
+ * Solo admin: las consultas de todas las OC, incluidas las ya aprobadas, con su
+ * conversación. La que tuvo movimiento más reciente va primero.
+ */
+export async function GET() {
+  const email = await getGoogleEmail();
+  if (!(await perfilDeEmail(email))?.admin) return error("No autorizado.", 403);
+  try {
+    const ocs = await Promise.all(
+      (await ocsConConsultas()).map(async (numero) => {
+        const [eventos, abiertas, d] = await Promise.all([
+          leerHistorial(numero),
+          leerConsultas(numero),
+          detalleOC(numero).catch(() => null),
+        ]);
+        return {
+          numero,
+          proveedor: d?.proveedor ?? "",
+          estado: d?.estado ?? "",
+          abiertas: Object.keys(abiertas).map(Number),
+          lineas: (d?.lineas ?? []).map((l) => ({ linea: l.linea, descripcion: l.descripcion })),
+          eventos,
+        };
+      })
+    );
+    const ultimo = (o: (typeof ocs)[number]) => o.eventos.at(-1)?.ts ?? 0;
+    return NextResponse.json({ ocs: ocs.filter((o) => o.eventos.length > 0).sort((a, b) => ultimo(b) - ultimo(a)) });
+  } catch (err) {
+    return error(err instanceof Error ? err.message : "No se pudieron leer las consultas.", 502);
+  }
 }
 
 /**
