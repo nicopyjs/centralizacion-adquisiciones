@@ -426,7 +426,9 @@ export function estadoTextoOC(o: {
   emissionState?: string;
 }): string {
   if (o.emissionState === "N") return "Anulado";
-  if (o.approveState !== "AC") return "Ingresado";
+  // PC = pendiente. Aprobada puede venir como AC o AF (la 4875 y la 4877 traen AF
+  // y Defontana las muestra «Aprobado»; verificado en producción el 2026-12-16).
+  if (o.approveState !== "AC" && o.approveState !== "AF") return "Ingresado";
   if (o.emissionState === "C") return "Cerrado";
   if (o.receiptState === "C") return "Completamente Recepcionado";
   if (o.receiptState === "I") return "Parcialmente Recepcionado";
