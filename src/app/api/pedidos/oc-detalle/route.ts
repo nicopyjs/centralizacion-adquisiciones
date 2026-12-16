@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { haySesion } from "@/lib/auth";
 import { detalleOC } from "@/lib/defontana";
+import { leerHistorial } from "@/lib/oc-consultas";
 
 /**
  * Datos completos de una OC de Defontana (cabecera, líneas y documentos de
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   try {
     const oc = await detalleOC(numero);
     if (!oc) return NextResponse.json({ error: "Defontana no encontró esa OC." }, { status: 404 });
-    return NextResponse.json({ oc });
+    return NextResponse.json({ oc, consultas: await leerHistorial(numero).catch(() => []) });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error desconocido";
     return NextResponse.json({ error: message }, { status: 502 });

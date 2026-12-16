@@ -23,6 +23,8 @@ import {
   type LineaOC,
 } from "@/lib/defontana";
 import DialogoComprobante from "@/components/DialogoComprobante";
+import HistorialConsultas from "@/components/HistorialConsultas";
+import type { EventoConsulta } from "@/lib/oc-consultas";
 import BotonCrearArticulo, { DialogoCrearArticulo } from "@/components/BotonCrearArticulo";
 import SolicitudesArticulo from "@/components/SolicitudesArticulo";
 
@@ -4491,6 +4493,7 @@ function DialogoDetalleOC({
 }) {
   const [solo, setSolo] = useState(soloInicial);
   const [datos, setDatos] = useState<DetalleOCUI | null>(null);
+  const [consultas, setConsultas] = useState<EventoConsulta[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [comprobante, setComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
   const caja = useRef<HTMLDivElement>(null);
@@ -4502,7 +4505,10 @@ function DialogoDetalleOC({
         const d = await res.json().catch(() => ({}));
         if (!vigente) return;
         if (!res.ok) setError(d.error || "No se pudo leer la OC.");
-        else setDatos(d.oc as DetalleOCUI);
+        else {
+          setDatos(d.oc as DetalleOCUI);
+          setConsultas(d.consultas ?? []);
+        }
       })
       .catch(() => vigente && setError("No se pudo conectar. Reintenta."));
     caja.current?.focus();
@@ -4801,6 +4807,22 @@ function DialogoDetalleOC({
                 </div>
               )}
             </div>
+            )}
+
+            {!solo && consultas.length > 0 && (
+              <div>
+                <p className={labelClass}>Consultas de aprobación</p>
+                <div className="mt-1 space-y-2 rounded-lg border border-border p-3">
+                  {Array.from(new Set(consultas.flatMap((c) => c.lineas))).sort((a, b) => a - b).map((linea) => (
+                    <div key={linea}>
+                      <p className="text-xs font-bold text-primary">
+                        Línea {linea} · {datos.lineas.find((l) => l.linea === linea)?.descripcion ?? ""}
+                      </p>
+                      <HistorialConsultas eventos={consultas.filter((c) => c.lineas.includes(linea))} />
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {solo !== "inventario" && (

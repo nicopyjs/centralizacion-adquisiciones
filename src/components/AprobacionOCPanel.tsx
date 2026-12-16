@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import HistorialConsultas from "@/components/HistorialConsultas";
+import type { EventoConsulta } from "@/lib/oc-consultas";
 
 type OCPendiente = {
   numero: number;
@@ -18,6 +20,8 @@ type OCPendiente = {
   /** Líneas con una consulta abierta a Adquisiciones, por N° de línea. */
   consultas: Record<string, { por: string; ts: number; mensaje: string }>;
   lineas: { linea: number; codigo: string; descripcion: string; cantidad: number; precio: number }[];
+  /** Consultas, respuestas y aclaraciones, de la más antigua a la más nueva. */
+  historial: EventoConsulta[];
 };
 
 const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
@@ -28,6 +32,10 @@ export default function AprobacionOCPanel() {
   const [cargando, setCargando] = useState(false);
   // Hay cuentas que solo miran: sin botones de aprobar ni de consulta.
   const [puedeAprobar, setPuedeAprobar] = useState(false);
+  const [puedeResponder, setPuedeResponder] = useState(false);
+  // Texto de la respuesta o del motivo, por «OC-línea».
+  const [respuestas, setRespuestas] = useState<Record<string, string>>({});
+  const [aviso, setAviso] = useState<string | null>(null);
   // Aprobación en dos pasos: primero «Aprobar», luego «Confirmar».
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [aprobando, setAprobando] = useState<number | null>(null);
@@ -76,26 +84,26 @@ export default function AprobacionOCPanel() {
     }
   }
 
-  async function aclarar(numero: number, linea: number) {
+  async function responder(numero: number, linea: number, aclarar: boolean) {
+    const clave = `${numero}-${linea}`;
+    setEnviando(numero);
     setError(null);
+    setAviso(null);
     try {
       const r = await fetch("/api/oc-aprobacion/consulta", {
-        method: "DELETE",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ numero, linea }),
+        body: JSON.stringify({ numero, linea, texto: respuestas[clave], aclarar }),
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "No se pudo quitar la marca.");
-      setOcs((prev) =>
-        (prev ?? []).map((o) => {
-          if (o.numero !== numero) return o;
-          const consultas = { ...o.consultas };
-          delete consultas[String(linea)];
-          return { ...o, consultas };
-        })
-      );
+      if (!r.ok) throw new Error(d.error || "No se pudo guardar.");
+      setRespuestas((prev) => ({ ...prev, [clave]: "" }));
+      if (d.avisado === false) setAviso("Quedó guardado, pero el correo de aviso no salió.");
+      await cargar();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo quitar la marca.");
+      setError(e instanceof Error ? e.message : "No se pudo guardar.");
+    } finally {
+      setEnviando(null);
     }
   }
 
@@ -128,6 +136,7 @@ export default function AprobacionOCPanel() {
       if (!r.ok) throw new Error(r.status === 401 ? "Tu cuenta no tiene acceso a esta sección." : d.error);
       setOcs(d.ocs ?? []);
       setPuedeAprobar(d.puedeAprobar === true);
+      setPuedeResponder(d.puedeResponder === true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo leer la lista.");
     } finally {
@@ -157,6 +166,11 @@ export default function AprobacionOCPanel() {
       {error && (
         <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
+        </p>
+      )}
+      {aviso && (
+        <p role="status" className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {aviso}
         </p>
       )}
       {ocs && ocs.length === 0 && !error && (
@@ -217,25 +231,49 @@ export default function AprobacionOCPanel() {
                 {oc.lineas.map((l, i) => {
                   const consulta = oc.consultas[String(l.linea)];
                   const marcada = (marcadas[oc.numero] ?? []).includes(l.linea);
+                  const hilo = oc.historial.filter((e) => e.lineas.includes(l.linea));
+                  const clave = `${oc.numero}-${l.linea}`;
+                  const sinTexto = !(respuestas[clave] ?? "").trim();
                   return (
                   <tr key={`${l.codigo}-${i}`} className={consulta ? "bg-red-50" : undefined}>
                     <td className="px-3 py-1.5">
                       {l.descripcion}
                       <span className="block text-[11px] text-muted-foreground">{l.codigo}</span>
-                      {consulta && (
-                        <span className="mt-0.5 block text-[11px] font-semibold text-red-700">
-                          En consulta: «{consulta.mensaje}» — {consulta.por},{" "}
-                          {new Date(consulta.ts).toLocaleDateString("es-CL")}
-                          {puedeAprobar && (
-                            <button
-                              type="button"
-                              onClick={() => aclarar(oc.numero, l.linea)}
-                              className="ml-2 underline hover:no-underline"
-                            >
-                              Marcar aclarado
-                            </button>
+                      {hilo.length > 0 && (
+                        <div className="mt-1.5 max-w-xl border-l-2 border-border pl-2">
+                          <HistorialConsultas eventos={hilo} />
+                          {consulta && puedeResponder && (
+                            <div className="mt-1.5">
+                              <textarea
+                                value={respuestas[clave] ?? ""}
+                                onChange={(e) => setRespuestas((p) => ({ ...p, [clave]: e.target.value }))}
+                                maxLength={2000}
+                                rows={2}
+                                aria-label={`Respuesta sobre ${l.descripcion}`}
+                                placeholder="Responde, o explica por qué queda aclarada"
+                                className="w-full rounded-lg border border-border bg-card p-2 text-sm text-card-foreground"
+                              />
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={enviando !== null || sinTexto}
+                                  onClick={() => responder(oc.numero, l.linea, false)}
+                                  className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3 text-xs font-bold text-primary hover:bg-muted disabled:opacity-60"
+                                >
+                                  Responder
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={enviando !== null || sinTexto}
+                                  onClick={() => responder(oc.numero, l.linea, true)}
+                                  className="inline-flex h-8 items-center rounded-lg bg-success px-3 text-xs font-bold text-white hover:opacity-90 disabled:opacity-60"
+                                >
+                                  Marcar aclarado
+                                </button>
+                              </div>
+                            </div>
                           )}
-                        </span>
+                        </div>
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.cantidad}</td>

@@ -78,3 +78,10 @@ export async function puedeAprobar(email: string | null): Promise<boolean> {
   // Si la base no responde, no se aprueba.
   return leerSoloVer().then((l) => !l.includes(e), () => false);
 }
+
+/** ¿Puede responder y aclarar consultas? Quien aprueba, y Adquisiciones aunque solo mire. */
+export async function puedeResponder(email: string | null): Promise<boolean> {
+  if (await puedeAprobar(email)) return true;
+  if (!email || (await areasAprobador(email)).length === 0) return false;
+  return (await perfilDeEmail(email.trim().toLowerCase()).catch(() => null))?.perfil === "adquisiciones";
+}

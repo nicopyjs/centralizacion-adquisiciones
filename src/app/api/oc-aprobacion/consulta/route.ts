@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { areasAprobador, puedeAprobar } from "@/lib/aprobadores-oc";
+import { areasAprobador, puedeAprobar, puedeResponder } from "@/lib/aprobadores-oc";
 import { correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES } from "@/lib/correos";
 import { detalleOC } from "@/lib/defontana";
 import { GoogleAuthError, enviarCorreo, getGoogleEmail } from "@/lib/google-oauth";
 import { ocsPorAprobar } from "@/lib/oc-aprobacion";
-import { aclararConsulta, marcarConsulta } from "@/lib/oc-consultas";
+import { aclararConsulta, leerConsultas, marcarConsulta, registrarEvento } from "@/lib/oc-consultas";
 import { pdfDeOCConPedido } from "@/lib/oc-pdf-sello";
 
 export const dynamic = "force-dynamic";
@@ -145,19 +145,72 @@ export async function POST(request: Request) {
   }
 }
 
-/** Da por aclarada la consulta de una línea. Body: { numero, linea }. */
-export async function DELETE(request: Request) {
+/**
+ * Responde una consulta o la da por aclarada; en ambos casos el texto queda en el
+ * historial. Pueden hacerlo quienes aprueban y Adquisiciones (con acceso a la OC).
+ * Body: { numero, linea, texto, aclarar }.
+ */
+export async function PATCH(request: Request) {
   const body = await request.json().catch(() => null);
   const numero = Number(body?.numero);
   const linea = Number(body?.linea);
+  const texto = String(body?.texto ?? "").trim();
+  const aclarar = body?.aclarar === true;
   if (!Number.isInteger(numero) || !Number.isInteger(linea)) return error("Datos inválidos.", 400);
+  if (!texto || texto.length > 2000) {
+    return error(
+      aclarar ? "Escribe por qué queda aclarada (máximo 2000 caracteres)." : "Escribe la respuesta (máximo 2000 caracteres).",
+      400
+    );
+  }
   try {
     const a = await acceso(numero);
     if ("fallo" in a) return a.fallo;
-    if (!(await puedeAprobar(a.email))) return error("Tu cuenta solo puede ver las OC.", 403);
-    await aclararConsulta(numero, linea);
-    return NextResponse.json({ ok: true });
+    const { email, oc } = a;
+    if (!(await puedeResponder(email))) return error("Tu cuenta solo puede ver las OC.", 403);
+    const consulta = (await leerConsultas(numero))[String(linea)];
+    if (!consulta) return error("Esa consulta ya está aclarada. Actualiza.", 409);
+
+    await registrarEvento(numero, {
+      tipo: aclarar ? "aclarado" : "respuesta",
+      lineas: [linea],
+      por: email,
+      ts: Date.now(),
+      texto,
+    });
+    if (aclarar) await aclararConsulta(numero, linea);
+
+    // Avisa a la otra parte: a quien preguntó o, si escribe él, a Adquisiciones.
+    // Lo escrito ya quedó guardado, así que un correo que falla no es un error.
+    const para = email.toLowerCase() === consulta.por.toLowerCase() ? DESTINATARIO_ADQUISICIONES : consulta.por;
+    const titulo = `${aclarar ? "Consulta aclarada" : "Respuesta a la consulta"} de la OC ${numero}`;
+    const avisado = await enviarCorreo(email, {
+      para: [para],
+      cc: [],
+      asunto: `${titulo}${oc.folio ? ` · Pedido ${oc.folio}` : ""}`,
+      texto: [titulo, "", `Línea ${linea}. Consulta: ${consulta.mensaje}`, "", texto].join("\n"),
+      html: correoHtml({
+        etiqueta: oc.folio ? `Pedido ${oc.folio}` : `OC ${numero}`,
+        titulo,
+        introduccion: `Línea ${linea}. Consulta: ${consulta.mensaje}`,
+        alerta: texto,
+        filas: [
+          ["Pedido", oc.folio],
+          ["OC", String(numero)],
+          ["Proveedor", oc.proveedor],
+        ],
+        boton: { texto: "Ver en Aprobación OC", url: `${new URL(request.url).origin}/aprobacion-oc` },
+      }),
+      imagenes: [logoIncrustado()],
+    }).then(
+      () => true,
+      (err) => {
+        console.error("Aviso de consulta falló:", err instanceof Error ? err.message : err);
+        return false;
+      }
+    );
+    return NextResponse.json({ ok: true, avisado });
   } catch (err) {
-    return error(err instanceof Error ? err.message : "No se pudo quitar la marca.", 502);
+    return error(err instanceof Error ? err.message : "No se pudo guardar.", 502);
   }
 }

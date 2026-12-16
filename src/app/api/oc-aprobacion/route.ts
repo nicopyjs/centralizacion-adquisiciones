@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { areasAprobador, puedeAprobar } from "@/lib/aprobadores-oc";
+import { areasAprobador, puedeAprobar, puedeResponder } from "@/lib/aprobadores-oc";
 import { aprobarOC, detalleOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
-import { leerConsultas } from "@/lib/oc-consultas";
+import { leerConsultas, leerHistorial } from "@/lib/oc-consultas";
 import { cerrarOCAprobada, listarOCPendientes, ocsPorAprobar } from "@/lib/oc-aprobacion";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +33,7 @@ export async function GET() {
             iva: d.iva,
             total: d.total,
             consultas: await leerConsultas(p.numero).catch(() => ({})),
+            historial: await leerHistorial(p.numero).catch(() => []),
             lineas: d.lineas.map((l) => ({
               linea: l.linea,
               codigo: l.codigo,
@@ -44,7 +45,11 @@ export async function GET() {
         })
       )
     ).filter((o) => o !== null);
-    return NextResponse.json({ ocs, puedeAprobar: await puedeAprobar(email) });
+    return NextResponse.json({
+      ocs,
+      puedeAprobar: await puedeAprobar(email),
+      puedeResponder: await puedeResponder(email),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error desconocido";
     return NextResponse.json({ error: message }, { status: 502 });

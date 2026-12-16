@@ -2,14 +2,42 @@ import { db } from "@/lib/chat";
 
 /**
  * Artículos de una OC sobre los que un aprobador le preguntó algo a Adquisiciones.
- * La respuesta se conversa por correo; la marca queda hasta que alguien la da por
- * aclarada en la pestaña Aprobación OC.
+ * La marca queda hasta que alguien la da por aclarada (con el motivo) en la pestaña
+ * Aprobación OC. La conversación completa se guarda en un historial sin vencimiento.
  */
 export type ConsultaLinea = { por: string; ts: number; mensaje: string };
 export type Consultas = Record<string, ConsultaLinea>;
+export type EventoConsulta = {
+  tipo: "consulta" | "respuesta" | "aclarado";
+  /** N° de línea de la OC a las que se refiere. */
+  lineas: number[];
+  por: string;
+  ts: number;
+  texto: string;
+};
 
 const k = (numero: number) => `occonsulta:${numero}`;
+const kHist = (numero: number) => `occonsulta:hist:${numero}`;
 const VIGENCIA_SEGUNDOS = 90 * 24 * 3600;
+
+export async function registrarEvento(numero: number, evento: EventoConsulta): Promise<void> {
+  await db().rpush(kHist(numero), evento);
+}
+
+/**
+ * Historial de una OC, del más antiguo al más nuevo. Las consultas abiertas antes de
+ * que existiera el historial se agregan a partir de su marca.
+ */
+export async function leerHistorial(numero: number): Promise<EventoConsulta[]> {
+  const [eventos, abiertas] = await Promise.all([
+    db().lrange<EventoConsulta>(kHist(numero), 0, -1),
+    leerConsultas(numero),
+  ]);
+  const antiguas = Object.entries(abiertas)
+    .filter(([linea, c]) => !eventos.some((e) => e.ts === c.ts && e.lineas.includes(Number(linea))))
+    .map(([linea, c]): EventoConsulta => ({ tipo: "consulta", lineas: [Number(linea)], por: c.por, ts: c.ts, texto: c.mensaje }));
+  return [...antiguas, ...eventos].sort((a, b) => a.ts - b.ts);
+}
 
 export async function leerConsultas(numero: number): Promise<Consultas> {
   return (await db().hgetall<Consultas>(k(numero))) ?? {};
@@ -22,6 +50,13 @@ export async function marcarConsulta(
 ): Promise<void> {
   await db().hset(k(numero), Object.fromEntries(lineas.map((l) => [String(l), consulta])));
   await db().expire(k(numero), VIGENCIA_SEGUNDOS);
+  await registrarEvento(numero, {
+    tipo: "consulta",
+    lineas,
+    por: consulta.por,
+    ts: consulta.ts,
+    texto: consulta.mensaje,
+  });
 }
 
 export async function aclararConsulta(numero: number, linea: number): Promise<void> {
