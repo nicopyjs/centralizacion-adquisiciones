@@ -2881,9 +2881,21 @@ export async function lineaDeProveedor(
     })(),
   ]);
   res.documentos.push(...docsTarjeta);
+  // Las NC no vienen enlazadas a la OC: se toma la que nombran (ver ocDeNotaCredito),
+  // solo si es una OC de este proveedor.
+  const ocDeNC = new Map<string, string>();
+  await Promise.all(
+    res.documentos
+      .filter((d) => !d.esCheque && !d.esTarjeta && /^NC/i.test(d.tipo))
+      .map(async (d) => {
+        const oc = await ocDeNotaCredito(rut, d.tipo, d.numero).catch(() => "");
+        if (centroDeOC.has(oc)) ocDeNC.set(d.numero, oc);
+      })
+  );
   for (const d of res.documentos) {
     if (d.esCheque || d.esTarjeta) continue;
-    d.oc = ocDeFactura.get(d.numero);
+    // Una factura y una NC pueden repetir número: cada una busca en su propio mapa.
+    d.oc = /^NC/i.test(d.tipo) ? ocDeNC.get(d.numero) : ocDeFactura.get(d.numero);
     const centros = (d.oc ?? "").split(", ").map((n) => centroDeOC.get(n)).filter((c): c is string => !!c);
     d.centro = Array.from(new Set(centros)).join(", ") || undefined;
   }
