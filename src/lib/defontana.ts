@@ -743,6 +743,103 @@ export type DetalleOC = {
   }[];
 };
 
+type DocDeOC = {
+  documentType?: string;
+  documentNumber?: number | string;
+  provider?: string;
+  providerName?: string;
+  total?: number | string;
+  emissionDate?: string;
+  entryDate?: string;
+};
+
+/** OC que menciona cada NC ("" si ninguna), para no releer el detalle en cada consulta. */
+const cacheOCdeNC = new Map<string, { oc: string; ts: number }>();
+
+/**
+ * La OC de una nota de crédito: manda la del comentario («OC-4858 …») y, si no la
+ * nombra, el campo «Orden de Compra». El campo puede venir mal digitado (la NCC
+ * 83711 de DIMACO decía 4888 y era de la 4858).
+ */
+async function ocDeNotaCredito(rut: string, tipo: string, numero: string): Promise<string> {
+  const clave = `${rut}|${tipo}|${numero}`;
+  const hit = cacheOCdeNC.get(clave);
+  if (hit && Date.now() - hit.ts < 600_000) return hit.oc;
+  const g = await llamar<{
+    data?: { comment?: string | null; customFields?: { name?: string; value?: string }[] | null } | null;
+  }>(
+    `/api/Purchase/Get?Provider=${encodeURIComponent(rut)}&DocumentType=${encodeURIComponent(tipo)}&Number=${encodeURIComponent(numero)}`
+  );
+  const campo = g.data?.customFields?.find((c) => /orden de compra/i.test(c.name ?? ""))?.value ?? "";
+  const oc =
+    /\bOC[\s\-:#N°º.]*(\d{3,6})\b/i.exec(g.data?.comment ?? "")?.[1] ?? /\d{3,6}/.exec(campo)?.[0] ?? "";
+  cacheOCdeNC.set(clave, { oc, ts: Date.now() });
+  return oc;
+}
+
+/**
+ * Facturas y notas de crédito de una OC. GetPurchaseDocumentsByOrder no trae las NC
+ * que se ingresaron sin enlazar a la OC, así que se buscan aparte: NC (SII 61) del
+ * mismo proveedor, registradas desde la primera factura, que nombren la OC.
+ * `completo` es false si esa búsqueda falló (quedan solo los documentos enlazados).
+ */
+async function documentosDeOC(numeroOC: number): Promise<{ documents: DocDeOC[]; completo: boolean }> {
+  const d = await llamar<{ documents?: DocDeOC[] }>(
+    `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numeroOC}`
+  );
+  const documents = d.documents ?? [];
+  const rut = documents[0]?.provider ?? "";
+  const desde = documents
+    .map((x) => (x.emissionDate ?? "").slice(0, 10))
+    .filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f))
+    .sort()[0];
+  if (!rut || !desde) return { documents, completo: true };
+
+  const limpio = (n: unknown) => String(n ?? "").replace(/\.0$/, "").trim();
+  const yaEstan = new Set(documents.map((x) => `${x.documentType}|${limpio(x.documentNumber)}`));
+  try {
+    const hasta = new Date().toISOString().slice(0, 10);
+    for (let pagina = 0; pagina < 20; pagina++) {
+      const r = await llamar<{
+        data?: {
+          recordsTotal?: number;
+          data?: {
+            providerId?: string;
+            providerName?: string;
+            documentTypeId?: string;
+            documentNumber?: number | string;
+            documentTotal?: number | string;
+            documentEmissionDate?: string;
+          }[];
+        };
+      }>(
+        `/api/Purchase/List?StartDate=${desde}T00:00:00.000Z&FinishDate=${hasta}T23:59:59.000Z&ItemsPerPage=100&Page=${pagina}&SiiDocumentCode=61`
+      );
+      const filas = r.data?.data ?? [];
+      for (const f of filas) {
+        const tipo = f.documentTypeId ?? "";
+        const numero = limpio(f.documentNumber);
+        if (f.providerId !== rut || !tipo || yaEstan.has(`${tipo}|${numero}`)) continue;
+        if ((await ocDeNotaCredito(rut, tipo, numero)) !== String(numeroOC)) continue;
+        yaEstan.add(`${tipo}|${numero}`);
+        documents.push({
+          documentType: tipo,
+          documentNumber: numero,
+          provider: rut,
+          providerName: f.providerName,
+          // Purchase/List entrega el total como texto ("$ 1,955").
+          total: Number(String(f.documentTotal ?? "").replace(/[^\d]/g, "")) || 0,
+          emissionDate: f.documentEmissionDate,
+        });
+      }
+      if (filas.length === 0 || (pagina + 1) * 100 >= (r.data?.recordsTotal ?? 0)) break;
+    }
+  } catch {
+    return { documents, completo: false };
+  }
+  return { documents, completo: true };
+}
+
 /**
  * Datos completos de una OC para mostrarlos en pantalla: cabecera, líneas con
  * lo recepcionado y los documentos de compra relacionados. Null si no existe.
@@ -789,17 +886,7 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
   // Los documentos relacionados son un extra: si falla, se muestra el resto.
   let documentos: DetalleOC["documentos"] = [];
   try {
-    const d = await llamar<{
-      documents?: {
-        documentType?: string;
-        documentNumber?: number | string;
-        provider?: string;
-        providerName?: string;
-        total?: number | string;
-        emissionDate?: string;
-        entryDate?: string;
-      }[];
-    }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`);
+    const d = await documentosDeOC(numero);
     // El listado solo trae el total (con IVA): el neto y el IVA salen de
     // Purchase/Get (amountBeforeTaxes + amountExempt, y taxes[].value),
     // verificado en producción con la FCA 1956727 (119.952 + 22.791 = 142.743).
@@ -2019,15 +2106,8 @@ export async function resumenDocsOC(numero: number): Promise<ResumenDocsOC & { c
   await Promise.all([
     (async () => {
       try {
-        const d = await llamar<{
-          documents?: {
-            documentType?: string;
-            documentNumber?: number | string;
-            provider?: string;
-            total?: number | string;
-            emissionDate?: string;
-          }[];
-        }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numero}`);
+        const d = await documentosDeOC(numero);
+        if (!d.completo) completo = false;
         const docs = d.documents ?? [];
         // Estado de pago de las facturas (las notas de crédito no cuentan).
         const facs = docs.filter((x) => !/^NC|nota de cr/i.test(x.documentType ?? "")).slice(0, 10);

@@ -7584,9 +7584,14 @@ function Detalle({
                               </span>
                             )}
                             {d.notasCredito > 0 && (
-                              <span className={`${chip} bg-white text-red-700 ring-red-500`}>
+                              <button
+                                type="button"
+                                onClick={() => setVerOC({ oc: it.ocAsociada, pedidoId: pedido.pedidoId, solo: "facturas" })}
+                                title="Ver las facturas y notas de crédito de la OC"
+                                className={`${chip} cursor-pointer bg-white text-red-700 ring-red-500 hover:bg-red-50 hover:underline`}
+                              >
                                 {d.notasCredito} NC
-                              </span>
+                              </button>
                             )}
                             {d.facturas > 0 &&
                               (() => {
