@@ -1679,10 +1679,20 @@ export async function ocsIngresadas(dias = 90): Promise<OCIngresada[]> {
 export type CondicionPago = { codigo: string; nombre: string };
 
 /**
- * Condiciones del catálogo de Compras que la API no lista (solo expone el de Ventas).
- * CHEQUE60: InsertPurchaseOrder la acepta (probado en `replapi` el 2026-12-17, OC 4872).
+ * Condiciones del catálogo de Compras que la API no lista (solo expone el de Ventas),
+ * tomadas de las OC ya emitidas. InsertPurchaseOrder las acepta (probadas en `replapi`
+ * el 2026-12-17, OC 4872 a 4879). Una condición nueva en el ERP se agrega aquí.
  */
-const CONDICIONES_SOLO_COMPRAS: CondicionPago[] = [{ codigo: "CHEQUE60", nombre: "CHEQUE 60 DIAS" }];
+const CONDICIONES_SOLO_COMPRAS: CondicionPago[] = [
+  { codigo: "CHEQUE", nombre: "CHEQUE" },
+  { codigo: "CHEQUE60", nombre: "CHEQUE 60 DIAS" },
+  { codigo: "CHEQUE306090120150", nombre: "CHEQUE 30 60 90 120 150 DIAS" },
+  { codigo: "CONTRA-FACTURA", nombre: "CONTRA FACTURA" },
+  { codigo: "CREDITO5", nombre: "CREDITO 5 DIAS" },
+  { codigo: "CREDITO 30-45", nombre: "CREDITO 30 45 DIAS" },
+  { codigo: "TARJETA DE CREDITO", nombre: "TARJETA DE CREDITO" },
+  { codigo: "TARJETA DE CREDITO 3", nombre: "TARJETA DE CREDITO 3" },
+];
 
 /**
  * Condiciones de pago para crear una OC: las de Sale/GetPaymentConditions (verificado en
@@ -1696,13 +1706,9 @@ export async function condicionesPago(): Promise<CondicionPago[]> {
   }>("/api/Sale/GetPaymentConditions");
   if (!r.success) throw new Error(r.message || "No se pudieron leer las condiciones de pago.");
   const lista = (r.items ?? []).map((c) => ({ codigo: c.code, nombre: c.name }));
-  for (const extra of CONDICIONES_SOLO_COMPRAS) {
-    if (lista.some((c) => c.codigo === extra.codigo)) continue;
-    // Junto a las de su mismo medio de pago (después de «CHEQUE 30 60 90 DIAS»).
-    const i = lista.findIndex((c) => c.codigo === "CHEQUE306090");
-    lista.splice(i < 0 ? lista.length : i + 1, 0, extra);
-  }
-  return lista;
+  const extras = CONDICIONES_SOLO_COMPRAS.filter((e) => !lista.some((c) => c.codigo === e.codigo));
+  // Ordenadas por nombre (30 antes que 120), para encontrarlas en el desplegable.
+  return [...lista, ...extras].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
 }
 
 export type ProveedorDefontana = {
@@ -2922,4 +2928,44 @@ export async function lineaDeProveedor(
     d.centro = Array.from(new Set(centros)).join(", ") || undefined;
   }
   return res;
+}
+
+export type OCPorEstado = { estado: string; cantidad: number; total: number };
+
+/**
+ * OC emitidas en el año en curso a un proveedor, sumadas por estado. «Aprobado» se separa
+ * según quién aprobó: AC = comercialmente, AF = financieramente (eso solo lo trae el detalle).
+ */
+export async function ocPorEstadoProveedor(rut: string): Promise<OCPorEstado[]> {
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+  const todas: { number: number; status: string; totalLocalCurrency: string }[] = [];
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const r = await llamar<{ success: boolean; message?: string | null; data?: typeof todas }>(
+      `/api/PurchaseOrder/List?FromDate=${hoy.slice(0, 4)}-01-01&ToDate=${hoy}&ItemsPerPage=100&Page=${pagina}&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
+    );
+    if (!r.success) throw new Error(r.message || "No se pudieron leer las OC.");
+    todas.push(...(r.data ?? []));
+    if ((r.data?.length ?? 0) < 100) break;
+  }
+
+  const comerciales = new Set<number>();
+  const aprobadas = todas.filter((o) => (o.status ?? "").trim().toLowerCase() === "aprobado");
+  for (let i = 0; i < aprobadas.length; i += 8) {
+    await Promise.all(
+      aprobadas.slice(i, i + 8).map(async (o) => {
+        const d = await llamar<{ purchaseOrderData?: { approveState?: string } }>(`/api/PurchaseOrder/Get?Number=${o.number}`);
+        if (d.purchaseOrderData?.approveState === "AC") comerciales.add(o.number);
+      })
+    );
+  }
+
+  const porEstado = new Map<string, OCPorEstado>();
+  for (const o of todas) {
+    const estado = comerciales.has(o.number) ? "Aprobado comercialmente" : (o.status ?? "").trim() || "Sin estado";
+    const e = porEstado.get(estado) ?? { estado, cantidad: 0, total: 0 };
+    e.cantidad++;
+    e.total += soloEnteros(o.totalLocalCurrency);
+    porEstado.set(estado, e);
+  }
+  return Array.from(porEstado.values()).sort((a, b) => a.estado.localeCompare(b.estado, "es"));
 }

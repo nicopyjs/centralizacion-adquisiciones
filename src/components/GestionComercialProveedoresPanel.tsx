@@ -1,6 +1,7 @@
 "use client";
 
 import DialogoComprobante from "@/components/DialogoComprobante";
+import EstadisticasProveedor from "@/components/EstadisticasProveedor";
 import { Fragment, useCallback, useEffect, useState } from "react";
 
 type DocPendiente = {
@@ -60,6 +61,7 @@ export default function GestionComercialProveedoresPanel() {
   const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
   const [verComprobante, setVerComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
   const [verAplicados, setVerAplicados] = useState(false);
+  const [estadisticas, setEstadisticas] = useState<Proveedor | null>(null);
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "tarjeta" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
@@ -320,7 +322,21 @@ export default function GestionComercialProveedoresPanel() {
                       )}
                     </td>
                     <td className="px-4 py-4 text-center text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
-                      {cifra(p.ocsSinConsumir, "oc", "text-muted-foreground")}
+                      <span className="inline-flex items-center gap-2">
+                        {cifra(p.ocsSinConsumir, "oc", "text-muted-foreground")}
+                        <button
+                          type="button"
+                          onClick={() => setEstadisticas(p)}
+                          title="Estadísticas comerciales"
+                          aria-label={`Estadísticas comerciales de ${p.nombre}`}
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-primary hover:bg-blue-50"
+                        >
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+                            <path d="M11 2.05A10 10 0 1 0 21.95 13H11V2.05Z" />
+                            <path d="M13 2.05V11h8.95A10 10 0 0 0 13 2.05Z" />
+                          </svg>
+                        </button>
+                      </span>
                     </td>
                     <td className="px-4 py-4 text-center text-muted-foreground">{condicionLegible(p.condicionPago)}</td>
                     <td className="px-4 py-4 text-center align-middle">
@@ -582,6 +598,18 @@ export default function GestionComercialProveedoresPanel() {
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
         Defontana.
       </p>
+      {estadisticas && (
+        <EstadisticasProveedor
+          nombre={estadisticas.nombre}
+          rut={estadisticas.rut}
+          facturas={estadisticas.facturasPendientes}
+          cheques={estadisticas.chequesPendientes}
+          tarjeta={estadisticas.tarjetaPendiente === undefined ? 0 : estadisticas.tarjetaPendiente}
+          anticipos={estadisticas.anticipos ?? null}
+          ocVivas={estadisticas.ocsSinConsumir}
+          onCerrar={() => setEstadisticas(null)}
+        />
+      )}
       {verComprobante && (
         <DialogoComprobante titulo={verComprobante.titulo} consulta={verComprobante.consulta} onCerrar={() => setVerComprobante(null)} />
       )}
