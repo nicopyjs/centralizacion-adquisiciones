@@ -22,13 +22,18 @@ const porciento = (v: number, total: number) => (total > 0 ? (v / total) * 100 :
 
 function Barra({ pct, color }: { pct: number; color: string }) {
   return (
-    <div className="flex items-center gap-1.5 xl:gap-2">
+    <div className="flex items-center justify-center gap-1.5 xl:gap-2">
       <div className="h-2.5 w-10 overflow-hidden xl:w-16 2xl:w-28 rounded-sm bg-slate-100">
         <div className={`h-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
       </div>
       <span className="w-10 text-right tabular-nums xl:w-12">{pct.toFixed(1)}%</span>
     </div>
   );
+}
+
+/** Las cifras van alineadas por la derecha entre sí, y el bloque centrado bajo «Importe». */
+function Cifra({ children }: { children: React.ReactNode }) {
+  return <span className="inline-block min-w-[6.5rem] text-right xl:min-w-[7.5rem]">{children}</span>;
 }
 
 export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, tarjeta, anticipos, ocVivas, onCerrar }: Props) {
@@ -71,7 +76,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
   const fila = (concepto: string, valor: number | null, opciones: { fuerte?: boolean; observacion?: React.ReactNode } = {}) => (
     <tr className={opciones.fuerte ? "font-extrabold text-primary" : ""}>
       <td className="py-1 pr-2 xl:pr-4">{concepto}</td>
-      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{valor === null ? "sin dato" : clp(valor)}</td>
+      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{valor === null ? "sin dato" : clp(valor)}</Cifra></td>
       <td className="py-1 pr-2 xl:pr-4">{valor !== null && <Barra pct={porciento(valor, total)} color="bg-blue-500" />}</td>
       <td className="py-1">{opciones.observacion}</td>
     </tr>
@@ -148,8 +153,8 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
               <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="py-1 pr-2 xl:pr-4">Concepto</th>
-                  <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
-                  <th className="py-1 pr-2 xl:pr-4">%</th>
+                  <th className="py-1 pr-2 xl:pr-4 text-center">Importe</th>
+                  <th className="py-1 pr-2 xl:pr-4 text-center">%</th>
                   <th className="py-1">Observaciones</th>
                 </tr>
               </thead>
@@ -170,7 +175,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                 })}
                 <tr className="border-t-2 border-foreground/40 font-extrabold text-primary">
                   <td className="py-1 pr-2 xl:pr-4">Total comprometido</td>
-                  <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(total)}</td>
+                  <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{clp(total)}</Cifra></td>
                   <td colSpan={2} className="py-1 text-xs font-semibold text-amber-700">
                     {completo ? "" : "Incompleto: falta algún dato"}
                   </td>
@@ -193,15 +198,15 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                   <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                     <tr>
                       <th className="py-1 pr-2 xl:pr-4">Período</th>
-                      <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
-                      <th className="py-1">%</th>
+                      <th className="py-1 pr-2 xl:pr-4 text-center">Importe</th>
+                      <th className="py-1 text-center">%</th>
                     </tr>
                   </thead>
                   <tbody>
                     {periodos.map((p) => (
                       <tr key={p.nombre}>
                         <td className="py-1 pr-2 xl:pr-4">{p.nombre}</td>
-                        <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(p.monto)}</td>
+                        <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{clp(p.monto)}</Cifra></td>
                         <td className="py-1">
                           <Barra pct={porciento(p.monto, totalCompras)} color="bg-emerald-500" />
                         </td>
@@ -209,7 +214,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                     ))}
                     <tr className="border-t-2 border-foreground/40 font-extrabold text-primary">
                       <td className="py-1 pr-2 xl:pr-4">Total</td>
-                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(totalCompras)}</td>
+                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{clp(totalCompras)}</Cifra></td>
                       <td />
                     </tr>
                   </tbody>
@@ -234,20 +239,20 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                 <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="py-1 pr-2 xl:pr-4">Concepto</th>
-                    <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
-                    <th className="py-1">%</th>
+                    <th className="py-1 pr-2 xl:pr-4 text-center">Importe</th>
+                    <th className="py-1 text-center">%</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr className="font-extrabold text-primary">
                     <td className="py-1 pr-2 xl:pr-4">Compras facturadas</td>
-                    <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(facturado)}</td>
+                    <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{clp(facturado)}</Cifra></td>
                     <td />
                   </tr>
                   {capacidad.map(([concepto, valor]) => (
                     <tr key={concepto}>
                       <td className="py-1 pr-2 xl:pr-4">{concepto}</td>
-                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{valor === null ? "sin dato" : clp(valor)}</td>
+                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{valor === null ? "sin dato" : clp(valor)}</Cifra></td>
                       <td className="py-1">{valor !== null && <Barra pct={porciento(valor, facturado)} color="bg-emerald-500" />}</td>
                     </tr>
                   ))}
@@ -270,8 +275,8 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                   <tr>
                     <th className="py-1 pr-2 xl:pr-4">Estado</th>
                     <th className="py-1 pr-2 xl:pr-4 text-right">OC</th>
-                    <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
-                    <th className="py-1">%</th>
+                    <th className="py-1 pr-2 xl:pr-4 text-center">Importe</th>
+                    <th className="py-1 text-center">%</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -279,7 +284,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                     <tr key={e.estado}>
                       <td className="py-1 pr-2 xl:pr-4">{e.estado}</td>
                       <td className="py-1 pr-2 xl:pr-4 text-right tabular-nums">{e.cantidad}</td>
-                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(e.total)}</td>
+                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{clp(e.total)}</Cifra></td>
                       <td className="py-1">
                         <Barra pct={porciento(e.total, totalOc)} color="bg-red-400" />
                       </td>
@@ -288,7 +293,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                   <tr className="border-t-2 border-foreground/40 font-extrabold text-primary">
                     <td className="py-1 pr-2 xl:pr-4">Total</td>
                     <td className="py-1 pr-2 xl:pr-4 text-right tabular-nums">{oc.reduce((a, e) => a + e.cantidad, 0)}</td>
-                    <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(totalOc)}</td>
+                    <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-center tabular-nums"><Cifra>{clp(totalOc)}</Cifra></td>
                     <td />
                   </tr>
                 </tbody>
