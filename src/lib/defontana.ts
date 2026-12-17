@@ -1678,7 +1678,16 @@ export async function ocsIngresadas(dias = 90): Promise<OCIngresada[]> {
 
 export type CondicionPago = { codigo: string; nombre: string };
 
-/** Catálogo de condiciones de pago (Sale/GetPaymentConditions, verificado en `replapi` el 2026-11-24). */
+/**
+ * Condiciones del catálogo de Compras que la API no lista (solo expone el de Ventas).
+ * CHEQUE60: InsertPurchaseOrder la acepta (probado en `replapi` el 2026-12-17, OC 4872).
+ */
+const CONDICIONES_SOLO_COMPRAS: CondicionPago[] = [{ codigo: "CHEQUE60", nombre: "CHEQUE 60 DIAS" }];
+
+/**
+ * Condiciones de pago para crear una OC: las de Sale/GetPaymentConditions (verificado en
+ * `replapi` el 2026-11-24) más las que solo están en Compras.
+ */
 export async function condicionesPago(): Promise<CondicionPago[]> {
   const r = await llamar<{
     success: boolean;
@@ -1686,7 +1695,14 @@ export async function condicionesPago(): Promise<CondicionPago[]> {
     items?: { code: string; name: string }[] | null;
   }>("/api/Sale/GetPaymentConditions");
   if (!r.success) throw new Error(r.message || "No se pudieron leer las condiciones de pago.");
-  return (r.items ?? []).map((c) => ({ codigo: c.code, nombre: c.name }));
+  const lista = (r.items ?? []).map((c) => ({ codigo: c.code, nombre: c.name }));
+  for (const extra of CONDICIONES_SOLO_COMPRAS) {
+    if (lista.some((c) => c.codigo === extra.codigo)) continue;
+    // Junto a las de su mismo medio de pago (después de «CHEQUE 30 60 90 DIAS»).
+    const i = lista.findIndex((c) => c.codigo === "CHEQUE306090");
+    lista.splice(i < 0 ? lista.length : i + 1, 0, extra);
+  }
+  return lista;
 }
 
 export type ProveedorDefontana = {
