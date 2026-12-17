@@ -22,11 +22,11 @@ const porciento = (v: number, total: number) => (total > 0 ? (v / total) * 100 :
 
 function Barra({ pct, color }: { pct: number; color: string }) {
   return (
-    <div className="flex items-center gap-2">
-      <div className="h-2.5 w-16 overflow-hidden rounded-sm bg-slate-100">
+    <div className="flex items-center gap-1.5 xl:gap-2">
+      <div className="h-2.5 w-10 overflow-hidden xl:w-16 2xl:w-28 rounded-sm bg-slate-100">
         <div className={`h-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
       </div>
-      <span className="w-12 text-right tabular-nums">{pct.toFixed(1)}%</span>
+      <span className="w-10 text-right tabular-nums xl:w-12">{pct.toFixed(1)}%</span>
     </div>
   );
 }
@@ -70,10 +70,10 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
 
   const fila = (concepto: string, valor: number | null, opciones: { fuerte?: boolean; observacion?: React.ReactNode } = {}) => (
     <tr className={opciones.fuerte ? "font-extrabold text-primary" : ""}>
-      <td className="py-1.5 pr-4">{concepto}</td>
-      <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{valor === null ? "sin dato" : clp(valor)}</td>
-      <td className="py-1.5 pr-4">{valor !== null && <Barra pct={porciento(valor, total)} color="bg-blue-500" />}</td>
-      <td className="py-1.5">{opciones.observacion}</td>
+      <td className="py-1 pr-2 xl:pr-4">{concepto}</td>
+      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{valor === null ? "sin dato" : clp(valor)}</td>
+      <td className="py-1 pr-2 xl:pr-4">{valor !== null && <Barra pct={porciento(valor, total)} color="bg-blue-500" />}</td>
+      <td className="py-1">{opciones.observacion}</td>
     </tr>
   );
 
@@ -108,7 +108,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
 
   return (
     <div
-      className="fixed inset-0 z-[60] grid place-items-center bg-primary/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] grid place-items-center bg-primary/50 p-2 xl:p-4 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCerrar();
       }}
@@ -122,13 +122,13 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
         role="dialog"
         aria-modal="true"
         aria-label={`Estadísticas comerciales de ${nombre}`}
-        className="max-h-[85dvh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-card p-5 text-card-foreground shadow-2xl outline-none"
+        className="max-h-[94dvh] w-full max-w-[1500px] overflow-y-auto rounded-2xl bg-card p-3 text-card-foreground xl:p-5 shadow-2xl outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
             Estadísticas comerciales
             <span className="ml-2 text-sm font-semibold normal-case tracking-normal text-muted-foreground">
-              {nombre} · {new Date().toLocaleDateString("es-CL")}
+              <strong className="text-base font-extrabold text-foreground">{nombre}</strong> · {new Date().toLocaleDateString("es-CL")}
             </span>
           </h3>
           <button
@@ -141,15 +141,15 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
           </button>
         </div>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-[6fr_5fr]">
-          <section className="overflow-x-auto rounded-xl border border-border p-4">
+        <div className="mt-3 grid gap-3 xl:mt-4 xl:gap-4 lg:grid-cols-2">
+          <section className="overflow-x-auto rounded-xl border border-border p-3 xl:p-4">
             <h4 className="mb-2 text-sm font-bold text-primary">Obligación comercial actual</h4>
-            <table className="w-full text-sm">
+            <table className="w-full whitespace-nowrap text-[13px] xl:text-sm">
               <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="py-1 pr-4">Concepto</th>
-                  <th className="py-1 pr-4 text-right">Importe</th>
-                  <th className="py-1 pr-4">%</th>
+                  <th className="py-1 pr-2 xl:pr-4">Concepto</th>
+                  <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
+                  <th className="py-1 pr-2 xl:pr-4">%</th>
                   <th className="py-1">Observaciones</th>
                 </tr>
               </thead>
@@ -162,16 +162,16 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
                 {fila("OC vivas sin facturar", ocVivas, {
                   observacion: completo && total > 0 && (
                     <span
-                      className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold uppercase ${urgente ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}
+                      className={`whitespace-nowrap rounded-full px-1.5 py-1 text-[10px] xl:px-2.5 xl:text-[11px] font-bold uppercase ${urgente ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}
                     >
                       {urgente ? "Revisar urgente" : "Hacer seguimiento"}
                     </span>
                   ),
                 })}
                 <tr className="border-t-2 border-foreground/40 font-extrabold text-primary">
-                  <td className="py-1.5 pr-4">Total comprometido</td>
-                  <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{clp(total)}</td>
-                  <td colSpan={2} className="py-1.5 text-xs font-semibold text-amber-700">
+                  <td className="py-1 pr-2 xl:pr-4">Total comprometido</td>
+                  <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(total)}</td>
+                  <td colSpan={2} className="py-1 text-xs font-semibold text-amber-700">
                     {completo ? "" : "Incompleto: falta algún dato"}
                   </td>
                 </tr>
@@ -179,7 +179,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
             </table>
           </section>
 
-          <section className="rounded-xl border border-border p-4">
+          <section className="rounded-xl border border-border p-3 xl:p-4">
             <h4 className="mb-2 text-sm font-bold text-primary">Evolución de compras (IVA incl.)</h4>
             {error ? (
               <p role="alert" className="text-sm font-semibold text-destructive">
@@ -189,27 +189,27 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
               <p className="text-sm text-muted-foreground">Leyendo la contabilidad…</p>
             ) : (
               <>
-                <table className="w-full text-sm">
+                <table className="w-full whitespace-nowrap text-[13px] xl:text-sm">
                   <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                     <tr>
-                      <th className="py-1 pr-4">Período</th>
-                      <th className="py-1 pr-4 text-right">Importe</th>
+                      <th className="py-1 pr-2 xl:pr-4">Período</th>
+                      <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
                       <th className="py-1">%</th>
                     </tr>
                   </thead>
                   <tbody>
                     {periodos.map((p) => (
                       <tr key={p.nombre}>
-                        <td className="py-1.5 pr-4">{p.nombre}</td>
-                        <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{clp(p.monto)}</td>
-                        <td className="py-1.5">
+                        <td className="py-1 pr-2 xl:pr-4">{p.nombre}</td>
+                        <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(p.monto)}</td>
+                        <td className="py-1">
                           <Barra pct={porciento(p.monto, totalCompras)} color="bg-emerald-500" />
                         </td>
                       </tr>
                     ))}
                     <tr className="border-t-2 border-foreground/40 font-extrabold text-primary">
-                      <td className="py-1.5 pr-4">Total</td>
-                      <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{clp(totalCompras)}</td>
+                      <td className="py-1 pr-2 xl:pr-4">Total</td>
+                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(totalCompras)}</td>
                       <td />
                     </tr>
                   </tbody>
@@ -221,7 +221,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
             )}
           </section>
 
-          <section className="overflow-x-auto rounded-xl border border-border p-4">
+          <section className="overflow-x-auto rounded-xl border border-border p-3 xl:p-4">
             <h4 className="mb-2 text-sm font-bold text-primary">Evolución año actual: capacidad de pago</h4>
             {error ? (
               <p role="alert" className="text-sm font-semibold text-destructive">
@@ -230,25 +230,25 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
             ) : facturado === null ? (
               <p className="text-sm text-muted-foreground">Leyendo la contabilidad…</p>
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full whitespace-nowrap text-[13px] xl:text-sm">
                 <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="py-1 pr-4">Concepto</th>
-                    <th className="py-1 pr-4 text-right">Importe</th>
+                    <th className="py-1 pr-2 xl:pr-4">Concepto</th>
+                    <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
                     <th className="py-1">%</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr className="font-extrabold text-primary">
-                    <td className="py-1.5 pr-4">Compras facturadas</td>
-                    <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{clp(facturado)}</td>
+                    <td className="py-1 pr-2 xl:pr-4">Compras facturadas</td>
+                    <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(facturado)}</td>
                     <td />
                   </tr>
                   {capacidad.map(([concepto, valor]) => (
                     <tr key={concepto}>
-                      <td className="py-1.5 pr-4">{concepto}</td>
-                      <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{valor === null ? "sin dato" : clp(valor)}</td>
-                      <td className="py-1.5">{valor !== null && <Barra pct={porciento(valor, facturado)} color="bg-emerald-500" />}</td>
+                      <td className="py-1 pr-2 xl:pr-4">{concepto}</td>
+                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{valor === null ? "sin dato" : clp(valor)}</td>
+                      <td className="py-1">{valor !== null && <Barra pct={porciento(valor, facturado)} color="bg-emerald-500" />}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -256,7 +256,7 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
             )}
           </section>
 
-          <section className="overflow-x-auto rounded-xl border border-border p-4">
+          <section className="overflow-x-auto rounded-xl border border-border p-3 xl:p-4">
             <h4 className="mb-2 text-sm font-bold text-primary">Evolución año actual: gestión de OC</h4>
             {errorOc ? (
               <p role="alert" className="text-sm font-semibold text-destructive">
@@ -265,30 +265,30 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
             ) : !oc ? (
               <p className="text-sm text-muted-foreground">Consultando Defontana…</p>
             ) : (
-              <table className="w-full text-sm">
+              <table className="w-full whitespace-nowrap text-[13px] xl:text-sm">
                 <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="py-1 pr-4">Estado</th>
-                    <th className="py-1 pr-4 text-right">OC</th>
-                    <th className="py-1 pr-4 text-right">Importe</th>
+                    <th className="py-1 pr-2 xl:pr-4">Estado</th>
+                    <th className="py-1 pr-2 xl:pr-4 text-right">OC</th>
+                    <th className="py-1 pr-2 xl:pr-4 text-right">Importe</th>
                     <th className="py-1">%</th>
                   </tr>
                 </thead>
                 <tbody>
                   {oc.map((e) => (
                     <tr key={e.estado}>
-                      <td className="py-1.5 pr-4">{e.estado}</td>
-                      <td className="py-1.5 pr-4 text-right tabular-nums">{e.cantidad}</td>
-                      <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{clp(e.total)}</td>
-                      <td className="py-1.5">
+                      <td className="py-1 pr-2 xl:pr-4">{e.estado}</td>
+                      <td className="py-1 pr-2 xl:pr-4 text-right tabular-nums">{e.cantidad}</td>
+                      <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(e.total)}</td>
+                      <td className="py-1">
                         <Barra pct={porciento(e.total, totalOc)} color="bg-red-400" />
                       </td>
                     </tr>
                   ))}
                   <tr className="border-t-2 border-foreground/40 font-extrabold text-primary">
-                    <td className="py-1.5 pr-4">Total</td>
-                    <td className="py-1.5 pr-4 text-right tabular-nums">{oc.reduce((a, e) => a + e.cantidad, 0)}</td>
-                    <td className="whitespace-nowrap py-1.5 pr-4 text-right tabular-nums">{clp(totalOc)}</td>
+                    <td className="py-1 pr-2 xl:pr-4">Total</td>
+                    <td className="py-1 pr-2 xl:pr-4 text-right tabular-nums">{oc.reduce((a, e) => a + e.cantidad, 0)}</td>
+                    <td className="whitespace-nowrap py-1 pr-2 xl:pr-4 text-right tabular-nums">{clp(totalOc)}</td>
                     <td />
                   </tr>
                 </tbody>
