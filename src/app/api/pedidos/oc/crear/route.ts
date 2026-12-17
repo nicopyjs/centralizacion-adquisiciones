@@ -18,6 +18,7 @@ import {
   ESTADOS_OC,
   TIPOS_COMPRA_OC,
 } from "@/lib/clasificadores";
+import { MONEDAS_OC } from "@/lib/monedas";
 import { avisarAlSolicitante, avisarSupervisorOC, listarNombres } from "@/lib/avisos";
 import { registrarOCPendiente } from "@/lib/oc-aprobacion";
 import { getGoogleEmail } from "@/lib/google-oauth";
@@ -94,6 +95,8 @@ export async function POST(request: Request) {
     estado?: unknown;
     tipoCompra?: unknown;
     proveedorNombre?: unknown;
+    moneda?: unknown;
+    tipoCambio?: unknown;
   };
   try {
     body = await request.json();
@@ -112,6 +115,15 @@ export async function POST(request: Request) {
     (tipoCompra && !TIPOS_COMPRA_OC.includes(tipoCompra))
   ) {
     return NextResponse.json({ error: "Estado o Tipo Compra inválido." }, { status: 400 });
+  }
+  const moneda = MONEDAS_OC.find((m) => m.codigo === (str(body.moneda) || "PESO"));
+  if (!moneda) return NextResponse.json({ error: "Moneda inválida." }, { status: 400 });
+  const tipoCambio = moneda.codigo === "PESO" ? 1 : Number(body.tipoCambio);
+  if (!(tipoCambio >= moneda.tcMin && tipoCambio <= moneda.tcMax)) {
+    return NextResponse.json(
+      { error: `Revisa el tipo de cambio: para ${moneda.nombre} debe estar entre ${moneda.tcMin.toLocaleString("es-CL")} y ${moneda.tcMax.toLocaleString("es-CL")} pesos.` },
+      { status: 400 }
+    );
   }
   const entradas = (Array.isArray(body.lineas) ? body.lineas : []).map((l) => {
     const o = (l ?? {}) as { fila?: unknown; precio?: unknown; categoriaId?: unknown; unidad?: unknown };
@@ -267,6 +279,8 @@ export async function POST(request: Request) {
       clasificador2: clasif2,
       estado,
       tipoCompra,
+      moneda: moneda.codigo,
+      tipoCambio,
       lineas: lineas.map(({ row, precio }) => ({
         codigo: str(row[11]),
         cantidad: Number(row[14]),

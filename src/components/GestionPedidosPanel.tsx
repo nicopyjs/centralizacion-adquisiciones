@@ -6,6 +6,7 @@ import ChatPedido, { InsigniaChat, useChatNoLeidos } from "@/components/ChatPedi
 import CorreoFaltante from "@/components/CorreoFaltante";
 import ReportarCorreo from "@/components/ReportarCorreo";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
+import { MONEDAS_OC, type MonedaDeOC, type MonedaOC, enMoneda, textoMoneda } from "@/lib/monedas";
 import {
   CLASIFICADORES_1,
   CLASIFICADORES_2,
@@ -3907,6 +3908,7 @@ type DetalleOCUI = {
   fecha: string;
   centro: string;
   comentario: string;
+  moneda?: MonedaDeOC;
   neto: number;
   iva: number;
   total: number;
@@ -4647,6 +4649,11 @@ function DialogoDetalleOC({
                   <dt className={labelClass}>Total OC</dt>
                   <dd className="text-lg font-bold tabular-nums">{clp(datos.total)}</dd>
                 </div>
+                {datos.moneda && (
+                  <p className="col-span-3 text-xs font-semibold text-amber-800">
+                    OC emitida en {datos.moneda.codigo}: {textoMoneda(datos.moneda)}. Montos en pesos.
+                  </p>
+                )}
               </div>
               {datos.comentario && (
                 <div className="sm:col-span-3">
@@ -4971,6 +4978,8 @@ function DialogoCrearOC({
   );
   const [exenta, setExenta] = useState(false);
   const [precios, setPrecios] = useState<Record<number, string>>({});
+  const [moneda, setMoneda] = useState<MonedaOC>("PESO");
+  const [tc, setTc] = useState("");
   // Campos personalizables de la OC (se pueden editar antes de crearla).
   const [clasif1, setClasif1] = useState(pedido.clasificador1);
   const [clasif2, setClasif2] = useState(pedido.clasificador2);
@@ -5034,8 +5043,17 @@ function DialogoCrearOC({
   }, [texto]);
 
   const num = (fila: number) => Number((precios[fila] ?? "").replace(",", "."));
-  const neto = items.reduce((a, i) => a + Math.round(i.cantidad * (num(i.fila) || 0)), 0);
-  const iva = exenta ? 0 : Math.round(neto * 0.19);
+  const enPesos = moneda === "PESO";
+  const redondear = (n: number) => (enPesos ? Math.round(n) : Math.round(n * 100) / 100);
+  const neto = redondear(items.reduce((a, i) => a + redondear(i.cantidad * (num(i.fila) || 0)), 0));
+  const iva = exenta ? 0 : redondear(neto * 0.19);
+  const monto = (n: number) => (enPesos ? clp(n) : enMoneda(moneda, n));
+  // «41.446,78», «41446.78» y «1.000» deben leerse bien: el punto seguido de 3 cifras es de miles.
+  const tipoCambio = enPesos
+    ? 1
+    : Number(tc.includes(",") ? tc.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(tc) ? tc.replace(/\./g, "") : tc);
+  const reglaMoneda = MONEDAS_OC.find((m) => m.codigo === moneda)!;
+  const tcOk = tipoCambio >= reglaMoneda.tcMin && tipoCambio <= reglaMoneda.tcMax;
   const preciosOk = items.every((i) => num(i.fila) > 0);
   // Los artículos manuales deben crearse antes en Defontana (con su categoría).
   const manuales = items.filter((i) => i.codigo === CODIGO_ARTICULO_MANUAL);
@@ -5044,6 +5062,7 @@ function DialogoCrearOC({
     !!condicion &&
     !!fechaRecepcion &&
     preciosOk &&
+    tcOk &&
     manuales.length === 0 &&
     !enviando &&
     !creada;
@@ -5075,6 +5094,8 @@ function DialogoCrearOC({
           condicionPago: condicion,
           fechaRecepcion,
           exenta,
+          moneda,
+          tipoCambio,
           clasificador1: clasif1,
           clasificador2: clasif2,
           estado: estadoOC,
@@ -5397,7 +5418,49 @@ function DialogoCrearOC({
               </div>
             </div>
 
-            <p className={`${labelClass} mt-4`}>Artículos y precio neto unitario</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className={labelClass}>Moneda</span>
+                <select
+                  className={inputClass}
+                  value={moneda}
+                  disabled={enviando}
+                  onChange={(e) => {
+                    setMoneda(e.target.value as MonedaOC);
+                    setTc("");
+                  }}
+                >
+                  {MONEDAS_OC.map((m) => (
+                    <option key={m.codigo} value={m.codigo}>
+                      {m.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!enPesos && (
+                <label className="block">
+                  <span className={labelClass}>Tipo de cambio (pesos por {reglaMoneda.simbolo === "UF" ? "UF" : "dólar"})</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    className={inputClass}
+                    value={tc}
+                    disabled={enviando}
+                    placeholder={moneda === "UF" ? "Ej.: 41.446,78" : "Ej.: 950"}
+                    onChange={(e) => setTc(e.target.value.replace(/[^\d.,]/g, ""))}
+                  />
+                  {tc && !tcOk && (
+                    <span className="mt-0.5 block text-[11px] font-semibold text-destructive">
+                      Debe estar entre {reglaMoneda.tcMin.toLocaleString("es-CL")} y {reglaMoneda.tcMax.toLocaleString("es-CL")}.
+                    </span>
+                  )}
+                </label>
+              )}
+            </div>
+
+            <p className={`${labelClass} mt-4`}>
+              Artículos y precio neto unitario{enPesos ? "" : ` en ${reglaMoneda.simbolo}`}
+            </p>
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/60 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -5438,7 +5501,7 @@ function DialogoCrearOC({
                         />
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-card-foreground">
-                        {num(i.fila) > 0 ? clp(i.cantidad * num(i.fila)) : "—"}
+                        {num(i.fila) > 0 ? monto(redondear(i.cantidad * num(i.fila))) : "—"}
                       </td>
                     </tr>
                   ))}
@@ -5458,7 +5521,12 @@ function DialogoCrearOC({
                 Exenta de IVA
               </label>
               <span className="text-card-foreground">
-                Neto {clp(neto)} · IVA {clp(iva)} · <b>Total {clp(neto + iva)}</b>
+                Neto {monto(neto)} · IVA {monto(iva)} · <b>Total {monto(redondear(neto + iva))}</b>
+                {!enPesos && tcOk && (
+                  <span className="block text-right text-xs text-muted-foreground">
+                    ≈ {clp(Math.round((neto + iva) * tipoCambio))}
+                  </span>
+                )}
               </span>
             </div>
 

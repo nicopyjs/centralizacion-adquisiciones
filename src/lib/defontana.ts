@@ -9,6 +9,7 @@
  *                         hay que pedirla explícitamente.
  */
 
+import type { MonedaDeOC, MonedaOC } from "@/lib/monedas";
 import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
 
 export type Ambiente = "pruebas" | "produccion";
@@ -695,6 +696,8 @@ export type DetalleOC = {
   fecha: string;
   centro: string;
   comentario: string;
+  /** Solo si la OC se emitió en dólares o UF; los montos de abajo siempre van en pesos. */
+  moneda?: MonedaDeOC;
   neto: number;
   /** IVA y total con IVA de la OC (PurchaseOrder/Get: taxes y amountTotal). */
   iva: number;
@@ -861,6 +864,11 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
       amountTotal?: number;
       businessCenterData?: { name?: string } | null;
       providerInfo?: { legalCode?: string; name?: string };
+      exchangeRate?: number;
+      entryCurrencyData?: { id?: string } | null;
+      amountBeforeTaxesInputCurrency?: number;
+      amoutExemptInputCurrency?: number;
+      amountTotalInputCurrency?: number;
       purchaseOrderDetail?: {
         line: number;
         productId: string;
@@ -1007,11 +1015,22 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
     return lista.find((x) => clasificadorOC(x).toUpperCase() === clave) ?? v;
   };
 
+  const extranjera = !!o.entryCurrencyData?.id && o.entryCurrencyData.id !== "PESO";
   return {
     numero,
     clasificador1: clasificadorDe(/^clasificador\s*1$/i, CLASIFICADORES_1),
     clasificador2: clasificadorDe(/^clasificador\s*2$/i, CLASIFICADORES_2),
     estado: estadoTextoOC(o),
+    ...(extranjera
+      ? {
+          moneda: {
+            codigo: o.entryCurrencyData!.id!,
+            tipoCambio: Number(o.exchangeRate) || 0,
+            neto: (Number(o.amountBeforeTaxesInputCurrency) || 0) + (Number(o.amoutExemptInputCurrency) || 0),
+            total: Number(o.amountTotalInputCurrency) || 0,
+          },
+        }
+      : {}),
     proveedor: o.providerInfo?.name ?? "",
     rut: formatearRut(o.providerInfo?.legalCode ?? ""),
     fecha: (o.emissionDate ?? "").slice(0, 10),
@@ -1028,7 +1047,9 @@ export async function detalleOC(numero: number): Promise<DetalleOC | null> {
       descripcion: d.product?.description?.trim() ?? "",
       pedida: Number(d.quantity) || 0,
       recibida: Number(d.receivedQuantity) || 0,
-      precio: Number(d.price) || 0,
+      // En dólares o UF, `price` puede venir en la moneda de origen (OC creadas por API):
+      // el monto de la línea siempre está en pesos.
+      precio: extranjera && Number(d.quantity) > 0 ? (Number(d.amount) || 0) / Number(d.quantity) : Number(d.price) || 0,
       monto: Number(d.amount) || 0,
       comentario: d.comment?.trim() ?? "",
     })),
@@ -1775,7 +1796,10 @@ export type CrearOCInput = {
   /** Campos personalizados de lista; vacío = no se envía. */
   estado?: string;
   tipoCompra?: string;
-  /** `precio` es el neto unitario en pesos. */
+  /** Vacío = pesos. Con otra moneda, `tipoCambio` son los pesos por unidad. */
+  moneda?: MonedaOC;
+  tipoCambio?: number;
+  /** `precio` es el neto unitario en la moneda de la OC (Defontana convierte a pesos). */
   lineas: { codigo: string; cantidad: number; precio: number; comentario?: string }[];
 };
 
@@ -1794,18 +1818,21 @@ export type CrearOCInput = {
 export async function crearOC(
   input: CrearOCInput
 ): Promise<{ numero: number; omitidos: string[]; motivos: string[] }> {
+  const moneda = input.moneda ?? "PESO";
+  // Pesos sin decimales; dólar y UF con dos (verificado en replapi: OC 4880 y 4881).
+  const redondear = (n: number) => (moneda === "PESO" ? Math.round(n) : Math.round(n * 100) / 100);
   const details = input.lineas.map((l) => ({
     isService: false,
     productID: l.codigo,
     quantity: l.cantidad,
     price: l.precio,
-    total: Math.round(l.cantidad * l.precio),
+    total: redondear(l.cantidad * l.precio),
     discount: 0,
     comment: l.comentario ?? "",
     customFields: [],
   }));
-  const neto = details.reduce((a, d) => a + d.total, 0);
-  const iva = input.exenta ? 0 : Math.round(neto * 0.19);
+  const neto = redondear(details.reduce((a, d) => a + d.total, 0));
+  const iva = input.exenta ? 0 : redondear(neto * 0.19);
   const c1 = clasificadorOC(input.clasificador1);
   const c2 = clasificadorOC(input.clasificador2);
   // Solo los que tienen valor, en el orden configurado en el ERP para FCA.
@@ -1831,11 +1858,11 @@ export async function crearOC(
       body: {
         providerID: input.proveedorRut,
         businessCenter: input.centroNegocio,
-        coinID: "PESO",
+        coinID: moneda,
         paymentCondition: input.condicionPago,
         // Factura de compra electrónica: el tipo que trae el proveedor y el ERP.
         documentTypeId: "FCA",
-        exchangeRate: 1,
+        exchangeRate: moneda === "PESO" ? 1 : input.tipoCambio,
         emissionDate: dia(input.fechaEmision),
         expirationDate: dia(input.fechaEmision),
         receiptDate: dia(input.fechaRecepcion),
@@ -1843,7 +1870,7 @@ export async function crearOC(
         modifiers: 0,
         amountExempt: input.exenta ? neto : 0,
         taxes: iva,
-        amountTotal: neto + iva,
+        amountTotal: redondear(neto + iva),
         details,
         ...DESPACHO_NEB,
         comment: input.comentario,

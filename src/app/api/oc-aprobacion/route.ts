@@ -32,6 +32,7 @@ export async function GET() {
             neto: d.neto,
             iva: d.iva,
             total: d.total,
+            moneda: d.moneda,
             consultas: await leerConsultas(p.numero).catch(() => ({})),
             historial: await leerHistorial(p.numero).catch(() => []),
             lineas: d.lineas.map((l) => ({

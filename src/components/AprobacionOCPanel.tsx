@@ -1,5 +1,6 @@
 "use client";
 
+import { type MonedaDeOC, textoMoneda } from "@/lib/monedas";
 import { useCallback, useEffect, useState } from "react";
 import HistorialConsultas from "@/components/HistorialConsultas";
 import type { EventoConsulta } from "@/lib/oc-consultas";
@@ -15,6 +16,7 @@ type OCPendiente = {
   centro: string;
   fecha: string;
   neto: number;
+  moneda?: MonedaDeOC;
   iva: number;
   total: number;
   /** Líneas con una consulta abierta a Adquisiciones, por N° de línea. */
@@ -208,6 +210,7 @@ export default function AprobacionOCPanel() {
                 <p className="text-[11px] text-muted-foreground">
                   Neto {clp(oc.neto)} · IVA {clp(oc.iva)}
                 </p>
+                {oc.moneda && <p className="text-[11px] font-semibold text-amber-800">{textoMoneda(oc.moneda)}</p>}
               </div>
               <span aria-hidden className="mt-1 text-muted-foreground">
                 {abiertas.has(oc.numero) ? "▲" : "▼"}
