@@ -71,6 +71,7 @@ export default function GestionComercialProveedoresPanel() {
   const [estadisticas, setEstadisticas] = useState<Proveedor | null>(null);
   const [convenios, setConvenios] = useState<Record<string, EstadoConvenios>>({});
   const [selector, setSelector] = useState<Proveedor | null>(null);
+  const [verConvenios, setVerConvenios] = useState<Proveedor | null>(null);
   const conveniosPedidos = useRef(new Set<string>());
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "tarjeta" | "oc" | "anticipo" } | null>(null);
 
@@ -214,10 +215,9 @@ export default function GestionComercialProveedoresPanel() {
     }
   }, [rutsVisibles, cargarConvenios]);
 
-  /** Cada convenio especial se muestra como una fila más, con las mismas columnas que el proveedor. */
-  const filas: Proveedor[] = (lista ?? []).flatMap((p) => [
-    p,
-    ...(convenios[rutKey(p.rut)]?.items ?? []).map(
+  /** Los convenios especiales de un proveedor, con la forma de una fila de la tabla (mismas columnas). */
+  const filasDeConvenios = (p: Proveedor): Proveedor[] =>
+    (convenios[rutKey(p.rut)]?.items ?? []).map(
       (c): Proveedor => ({
         ...c,
         id: `${p.id}-oc${c.oc}`,
@@ -225,77 +225,14 @@ export default function GestionComercialProveedoresPanel() {
         calculado: convenios[rutKey(p.rut)]?.calculado ?? p.calculado,
         convenio: { oc: c.oc, estado: c.estado, fecha: c.fecha, centro: c.centro },
       })
-    ),
-  ]);
+    );
 
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          {calculado
-            ? `Calculado a las ${new Date(calculado).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} desde Defontana.${actualizando ? " Actualizando…" : ""}`
-            : "Calculando desde Defontana…"}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            void cargar(true);
-            for (const p of lista ?? []) void cargarConvenios(p.rut, true);
-          }}
-          disabled={cargando}
-          className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-60"
-        >
-          {cargando ? "Calculando…" : "↻ Recalcular"}
-        </button>
-      </div>
-
-      <div className="relative max-w-md">
-        <input
-          type="search"
-          value={texto}
-          onChange={(e) => {
-            setTexto(e.target.value);
-            if (elegido) setElegido(null);
-          }}
-          placeholder="Buscar proveedor por nombre o RUT…"
-          aria-label="Buscar proveedor"
-          className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
-        />
-        {elegido && (
-          <button type="button" onClick={limpiarBusqueda} className="mt-1 text-xs font-semibold text-primary hover:underline">
-            ✕ Quitar búsqueda y volver a los proveedores con línea
-          </button>
-        )}
-        {texto.trim().length >= 2 && (sugerencias.length > 0 || buscando) && !elegido && (
-          <ul className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
-            {sugerencias.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">Buscando…</li>}
-            {sugerencias.map((s) => (
-              <li key={s.rut}>
-                <button type="button" onClick={() => void elegir(s)} className="block w-full px-3 py-2 text-left hover:bg-muted">
-                  <span className="block text-sm font-semibold">{s.nombre}</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {s.rut}
-                    {s.giro ? ` · ${s.giro}` : ""}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {texto.trim().length >= 2 && !buscando && sugerencias.length === 0 && !elegido && !calculandoElegido && (
-          <p className="mt-1 text-xs text-muted-foreground">Sin coincidencias en la lista de proveedores.</p>
-        )}
-      </div>
-      {calculandoElegido && <p className="text-xs text-muted-foreground">Calculando {calculandoElegido} desde Defontana… puede tardar unos segundos.</p>}
-      {errorBusqueda && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{errorBusqueda}</p>}
-
-      {error && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-
+  const renderTabla = (rows: Proveedor[], enModal: boolean) => (
       <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
         <table className="w-full min-w-[1200px] border-collapse text-sm">
           <thead>
             <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground">
-              <th className="px-4 py-3">Proveedor</th>
+              <th className="px-4 py-3">{enModal ? "Convenio" : "Proveedor"}</th>
               <th className="px-4 py-3 text-center">Línea pactada</th>
               <th className="px-4 py-3 text-center">Facturas</th>
               <th className="px-4 py-3 text-center">Cheques</th>
@@ -308,14 +245,14 @@ export default function GestionComercialProveedoresPanel() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {!filas.length && cargando && (
+            {!rows.length && cargando && (
               <tr>
                 <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
                   Calculando la línea con los datos de Defontana… puede tardar hasta un minuto.
                 </td>
               </tr>
             )}
-            {filas.map((p) => {
+            {rows.map((p) => {
               const partes = [p.facturasPendientes, p.chequesPendientes, p.tarjetaPendiente === undefined ? 0 : p.tarjetaPendiente];
               const completo = partes.every((x) => x !== null);
               const anticipos = p.anticipos ?? 0;
@@ -358,17 +295,27 @@ export default function GestionComercialProveedoresPanel() {
                         <>
                           <div className="text-base font-extrabold text-primary">{p.nombre}</div>
                           <div className="text-[11px] text-muted-foreground">{p.rut}</div>
-                          <button
-                            type="button"
-                            onClick={() => setSelector(p)}
-                            className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-blue-50"
-                          >
-                            <span aria-hidden="true">+</span> Convenios Especiales
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelector(p)}
+                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-blue-50"
+                            >
+                              <span aria-hidden="true">+</span> Convenios Especiales
+                            </button>
                             {(convenios[rutKey(p.rut)]?.ocs.length ?? 0) > 0 && (
-                              <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">{convenios[rutKey(p.rut)]!.ocs.length}</span>
+                              <button
+                                type="button"
+                                onClick={() => setVerConvenios(p)}
+                                title="Abrir y analizar los convenios especiales"
+                                className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
+                              >
+                                Ver convenios
+                                <span className="rounded-full bg-white/25 px-1.5 text-[10px]">{convenios[rutKey(p.rut)]!.ocs.length}</span>
+                              </button>
                             )}
-                            {convenios[rutKey(p.rut)]?.cargando && <span className="text-[10px] font-normal text-muted-foreground">calculando…</span>}
-                          </button>
+                            {convenios[rutKey(p.rut)]?.cargando && <span className="text-[10px] text-muted-foreground">calculando…</span>}
+                          </div>
                           {convenios[rutKey(p.rut)]?.error && (
                             <div className="mt-1 max-w-[16rem] text-[11px] text-red-700">{convenios[rutKey(p.rut)]!.error}</div>
                           )}
@@ -675,6 +622,72 @@ export default function GestionComercialProveedoresPanel() {
           </tbody>
         </table>
       </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {calculado
+            ? `Calculado a las ${new Date(calculado).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} desde Defontana.${actualizando ? " Actualizando…" : ""}`
+            : "Calculando desde Defontana…"}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            void cargar(true);
+            for (const p of lista ?? []) void cargarConvenios(p.rut, true);
+          }}
+          disabled={cargando}
+          className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-60"
+        >
+          {cargando ? "Calculando…" : "↻ Recalcular"}
+        </button>
+      </div>
+
+      <div className="relative max-w-md">
+        <input
+          type="search"
+          value={texto}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            if (elegido) setElegido(null);
+          }}
+          placeholder="Buscar proveedor por nombre o RUT…"
+          aria-label="Buscar proveedor"
+          className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
+        />
+        {elegido && (
+          <button type="button" onClick={limpiarBusqueda} className="mt-1 text-xs font-semibold text-primary hover:underline">
+            ✕ Quitar búsqueda y volver a los proveedores con línea
+          </button>
+        )}
+        {texto.trim().length >= 2 && (sugerencias.length > 0 || buscando) && !elegido && (
+          <ul className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-border bg-card shadow-lg">
+            {sugerencias.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">Buscando…</li>}
+            {sugerencias.map((s) => (
+              <li key={s.rut}>
+                <button type="button" onClick={() => void elegir(s)} className="block w-full px-3 py-2 text-left hover:bg-muted">
+                  <span className="block text-sm font-semibold">{s.nombre}</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    {s.rut}
+                    {s.giro ? ` · ${s.giro}` : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {texto.trim().length >= 2 && !buscando && sugerencias.length === 0 && !elegido && !calculandoElegido && (
+          <p className="mt-1 text-xs text-muted-foreground">Sin coincidencias en la lista de proveedores.</p>
+        )}
+      </div>
+      {calculandoElegido && <p className="text-xs text-muted-foreground">Calculando {calculandoElegido} desde Defontana… puede tardar unos segundos.</p>}
+      {errorBusqueda && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{errorBusqueda}</p>}
+
+      {error && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+
+      {renderTabla(lista ?? [], false)}
 
       <p className="text-xs text-muted-foreground">
         Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar − tarjeta de crédito por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
@@ -700,6 +713,72 @@ export default function GestionComercialProveedoresPanel() {
           }}
           onCerrar={() => setEstadisticas(null)}
         />
+      )}
+      {verConvenios && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-primary/50 p-3 backdrop-blur-[2px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setVerConvenios(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setVerConvenios(null);
+          }}
+        >
+          <div
+            tabIndex={-1}
+            ref={(el) => el?.focus()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Convenios especiales de ${verConvenios.nombre}`}
+            className="flex max-h-[92dvh] w-full max-w-[1500px] flex-col rounded-2xl bg-card p-4 text-card-foreground shadow-2xl outline-none xl:p-5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold uppercase tracking-wide text-primary">
+                  Convenios especiales
+                  <span className="ml-2 text-sm font-semibold normal-case tracking-normal text-muted-foreground">
+                    <strong className="text-base font-extrabold text-foreground">{verConvenios.nombre}</strong> · {verConvenios.rut}
+                  </span>
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Cada OC con su monto como línea pactada. Un cheque o cuota de tarjeta se reparte entre las facturas que pagó, en proporción a su monto.
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelector(verConvenios)}
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-primary hover:bg-blue-50"
+                >
+                  + Elegir OC
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void cargarConvenios(verConvenios.rut, true)}
+                  disabled={convenios[rutKey(verConvenios.rut)]?.cargando}
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-60"
+                >
+                  {convenios[rutKey(verConvenios.rut)]?.cargando ? "Calculando…" : "↻ Recalcular"}
+                </button>
+                <button type="button" onClick={() => setVerConvenios(null)} aria-label="Cerrar" className="h-8 w-8 rounded-lg text-muted-foreground hover:bg-muted">
+                  ✕
+                </button>
+              </div>
+            </div>
+            {convenios[rutKey(verConvenios.rut)]?.error && (
+              <p className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{convenios[rutKey(verConvenios.rut)]!.error}</p>
+            )}
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
+              {convenios[rutKey(verConvenios.rut)]?.cargando && filasDeConvenios(verConvenios).length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">Calculando los convenios con los datos de Defontana… puede tardar un poco.</p>
+              ) : filasDeConvenios(verConvenios).length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">Sin convenios especiales. Usa «+ Elegir OC».</p>
+              ) : (
+                renderTabla(filasDeConvenios(verConvenios), true)
+              )}
+            </div>
+          </div>
+        </div>
       )}
       {selector && (
         <ConveniosEspecialesDialogo

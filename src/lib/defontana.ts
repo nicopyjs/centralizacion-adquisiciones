@@ -2997,13 +2997,13 @@ export async function ocPorEstadoProveedor(rut: string): Promise<OCPorEstado[]> 
   return Array.from(porEstado.values()).sort((a, b) => a.estado.localeCompare(b.estado, "es"));
 }
 
-export type OCProveedorLista = { numero: number; fecha: string; estado: string; centro: string; total: number; comentario: string };
+export type OCProveedorLista = { numero: number; fecha: string; estado: string; centro: string; total: number; comentario: string; condicionPago: string };
 
 /** OC de un proveedor de los últimos 2 años (sin las anuladas), para elegir las de un convenio especial. */
 export async function listarOCProveedor(rut: string, nombresCentro: Map<string, string> = new Map()): Promise<OCProveedorLista[]> {
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
   const desde = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10);
-  type Fila = { number: number; status: string; totalLocalCurrency: string; emissionDate?: string; businessCenterId?: string; comment?: string | null };
+  type Fila = { number: number; status: string; totalLocalCurrency: string; emissionDate?: string; businessCenterId?: string; comment?: string | null; paymentCondition?: string | null };
   const todas: Fila[] = [];
   for (let pagina = 0; pagina < 10; pagina++) {
     const r = await llamar<{ success: boolean; message?: string | null; data?: Fila[] }>(
@@ -3024,6 +3024,7 @@ export async function listarOCProveedor(rut: string, nombresCentro: Map<string, 
         centro: nombresCentro.get(cod) ?? cod,
         total: soloEnteros(o.totalLocalCurrency),
         comentario: (o.comment ?? "").trim(),
+        condicionPago: (o.paymentCondition ?? "").trim(),
       };
     })
     .sort((a, b) => b.numero - a.numero);
@@ -3177,7 +3178,7 @@ export async function conveniosDeProveedor(
       anticiposAplicados: [],
       ocs: [],
       documentos: [],
-      condicionPago: "",
+      condicionPago: meta?.condicionPago ?? "",
       avisos: [...avisosComunes],
     };
     if (!meta) r.avisos.push(`No encontré la OC ${n} entre las de este proveedor (últimos 2 años).`);
