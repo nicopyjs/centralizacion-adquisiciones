@@ -3018,15 +3018,16 @@ export async function ocPorEstadoProveedor(rut: string): Promise<OCPorEstado[]> 
 
 export type OCProveedorLista = { numero: number; fecha: string; estado: string; centro: string; total: number; comentario: string; condicionPago: string };
 
-/** OC de un proveedor de los últimos 2 años (sin las anuladas), para elegir las de un convenio especial. */
-export async function listarOCProveedor(rut: string, nombresCentro: Map<string, string> = new Map()): Promise<OCProveedorLista[]> {
+/** OC de un proveedor emitidas en un año (sin las anuladas), para elegir las de un convenio especial. */
+export async function listarOCProveedor(rut: string, nombresCentro: Map<string, string>, anio: number): Promise<OCProveedorLista[]> {
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
-  const desde = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10);
+  const desde = `${anio}-01-01`;
+  const hasta = `${anio}-12-31` < hoy ? `${anio}-12-31` : hoy;
   type Fila = { number: number; status: string; totalLocalCurrency: string; emissionDate?: string; businessCenterId?: string; comment?: string | null; paymentCondition?: string | null };
   const todas: Fila[] = [];
   for (let pagina = 0; pagina < 10; pagina++) {
     const r = await llamar<{ success: boolean; message?: string | null; data?: Fila[] }>(
-      `/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hoy}&ItemsPerPage=100&Page=${pagina}&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
+      `/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hasta}&ItemsPerPage=100&Page=${pagina}&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
     );
     if (!r.success) throw new Error(r.message || "No se pudieron leer las OC.");
     todas.push(...(r.data ?? []));
@@ -3111,11 +3112,24 @@ export async function conveniosDeProveedor(
   lineasP.catch(() => {});
   const avisosComunes: string[] = [];
 
+  // Los datos de cada OC salen del listado de su año de emisión (se busca solo el de los años que hacen falta).
+  const aniosDeOC = await Promise.all(
+    numerosOC.map((n) =>
+      llamar<{ purchaseOrderData?: { emissionDate?: string } }>(`/api/PurchaseOrder/Get?Number=${n}`)
+        .then((r) => Number((r.purchaseOrderData?.emissionDate ?? "").slice(0, 4)) || 0)
+        .catch(() => 0)
+    )
+  );
+  const anios = Array.from(new Set(aniosDeOC.filter((a) => a > 0)));
   const [lista, pendientes] = await Promise.all([
-    listarOCProveedor(rut, nombresCentro).catch((e) => {
-      avisosComunes.push(`OC: ${e instanceof Error ? e.message : "error de Defontana"}`);
-      return [] as OCProveedorLista[];
-    }),
+    Promise.all(
+      anios.map((a) =>
+        listarOCProveedor(rut, nombresCentro, a).catch((e) => {
+          avisosComunes.push(`OC ${a}: ${e instanceof Error ? e.message : "error de Defontana"}`);
+          return [] as OCProveedorLista[];
+        })
+      )
+    ).then((ls) => ls.flat()),
     documentosPendientesProveedor(rut)
       .then((d) => d.filter((x) => !x.esCheque))
       .catch((e) => {
@@ -3258,7 +3272,7 @@ export async function conveniosDeProveedor(
       docs: [],
       resumen: { facturado: 0, notasCredito: 0, neto: 0, pagado: 0, porPagar: 0, sinFacturar: 0 },
     };
-    if (!meta) r.avisos.push(`No encontré la OC ${n} entre las de este proveedor (últimos 2 años).`);
+    if (!meta) r.avisos.push(`No encontré la OC ${n} entre las de este proveedor.`);
     if (error) r.avisos.push(`Facturas de la OC: ${error}`);
 
     // Facturas por pagar de esta OC (y sus NC).

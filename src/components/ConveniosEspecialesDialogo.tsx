@@ -18,6 +18,9 @@ const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
 const fecha = (iso: string) => (iso ? iso.split("-").reverse().join("-") : "—");
 
 export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInicial, onGuardado, onCerrar }: Props) {
+  const anioActual = new Date().getFullYear();
+  const anios = Array.from({ length: anioActual - 2020 }, (_, i) => anioActual - i);
+  const [anio, setAnio] = useState<number | null>(null);
   const [ocs, setOcs] = useState<OC[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elegidas, setElegidas] = useState<Set<number>>(new Set(seleccionInicial));
@@ -26,8 +29,14 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
   const caja = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    caja.current?.focus();
+  }, []);
+
+  // Las OC se buscan solo del año elegido (traer todos los años tarda mucho).
+  useEffect(() => {
+    if (anio === null) return;
     let vigente = true;
-    fetch(`/api/proveedores/convenios/ocs?rut=${encodeURIComponent(rut)}`, { cache: "no-store" })
+    fetch(`/api/proveedores/convenios/ocs?rut=${encodeURIComponent(rut)}&anio=${anio}`, { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!vigente) return;
@@ -35,11 +44,18 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
         else setOcs(d.ocs);
       })
       .catch(() => vigente && setError("No se pudo conectar. Reintenta."));
-    caja.current?.focus();
     return () => {
       vigente = false;
     };
-  }, [rut]);
+  }, [rut, anio]);
+
+  function elegirAnio(a: number) {
+    if (a === anio) return;
+    setOcs(null);
+    setError(null);
+    setFiltro("");
+    setAnio(a);
+  }
 
   const visibles = useMemo(() => {
     const q = filtro.trim().toLowerCase();
@@ -47,8 +63,10 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
     if (!q) return ocs;
     return ocs.filter((o) => `${o.numero} ${o.centro} ${o.estado} ${o.comentario}`.toLowerCase().includes(q));
   }, [ocs, filtro]);
-  // Elegidas que ya no salen en la lista (más antiguas): se conservan hasta que se desmarquen.
-  const fuera = ocs ? seleccionInicial.filter((n) => !ocs.some((o) => o.numero === n)) : [];
+  // Elegidas que no están en el año que se ve (de otro año): se conservan hasta que se quiten.
+  const otrasElegidas = Array.from(elegidas)
+    .filter((n) => !(ocs ?? []).some((o) => o.numero === n))
+    .sort((a, b) => b - a);
 
   function alternar(n: number) {
     setElegidas((s) => {
@@ -108,22 +126,57 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
           </button>
         </div>
 
+        <div className="mt-3">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Año de las OC</div>
+          <div className="flex flex-wrap gap-1.5">
+            {anios.map((a) => (
+              <button
+                key={a}
+                type="button"
+                onClick={() => elegirAnio(a)}
+                aria-pressed={anio === a}
+                className={`rounded-lg border px-3 py-1.5 text-sm font-semibold tabular-nums ${
+                  anio === a ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-muted"
+                }`}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+          {otrasElegidas.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              Ya elegidas de otro año:
+              {otrasElegidas.map((n) => (
+                <span key={n} className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-semibold tabular-nums text-amber-900">
+                  OC {n}
+                  <button type="button" onClick={() => alternar(n)} aria-label={`Quitar la OC ${n}`} className="text-amber-700 hover:text-red-700">
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         <input
           type="search"
           value={filtro}
           onChange={(e) => setFiltro(e.target.value)}
           placeholder="Filtrar por N° de OC, centro, estado o comentario…"
           aria-label="Filtrar OC"
-          className="mt-3 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+          disabled={anio === null}
+          className="mt-3 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary disabled:opacity-50"
         />
 
         <div className="mt-3 min-h-0 flex-1 overflow-auto rounded-xl border border-border">
-          {error && !ocs ? (
+          {anio === null ? (
+            <p className="p-6 text-center text-sm text-muted-foreground">Elige el año de las OC para buscarlas.</p>
+          ) : error && !ocs ? (
             <p role="alert" className="p-4 text-sm font-semibold text-destructive">
               {error}
             </p>
           ) : !ocs ? (
-            <p className="p-4 text-sm text-muted-foreground">Consultando Defontana…</p>
+            <p className="p-4 text-sm text-muted-foreground">Consultando las OC de {anio} en Defontana…</p>
           ) : (
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-muted text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -138,17 +191,6 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
                 </tr>
               </thead>
               <tbody>
-                {fuera.map((n) => (
-                  <tr key={`f${n}`} className="cursor-pointer border-t border-border hover:bg-muted/50" onClick={() => alternar(n)}>
-                    <td className="px-3 py-1.5">
-                      <input type="checkbox" checked={elegidas.has(n)} onChange={() => alternar(n)} aria-label={`OC ${n}`} />
-                    </td>
-                    <td className="pr-4 font-semibold tabular-nums">{n}</td>
-                    <td colSpan={5} className="text-muted-foreground">
-                      Fuera del rango de los últimos 2 años
-                    </td>
-                  </tr>
-                ))}
                 {visibles.map((o) => (
                   <tr
                     key={o.numero}
@@ -168,10 +210,10 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
                     <td className="whitespace-nowrap pr-3 text-right tabular-nums">{clp(o.total)}</td>
                   </tr>
                 ))}
-                {visibles.length === 0 && fuera.length === 0 && (
+                {visibles.length === 0 && (
                   <tr>
                     <td colSpan={7} className="py-4 text-center text-muted-foreground">
-                      Sin OC que coincidan.
+                      {filtro.trim() ? "Sin OC que coincidan." : `Este proveedor no tiene OC emitidas en ${anio}.`}
                     </td>
                   </tr>
                 )}
@@ -194,7 +236,7 @@ export default function ConveniosEspecialesDialogo({ nombre, rut, seleccionInici
             <button
               type="button"
               onClick={() => void guardar()}
-              disabled={guardando || !ocs}
+              disabled={guardando}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-60"
             >
               {guardando ? "Guardando…" : "Guardar"}
