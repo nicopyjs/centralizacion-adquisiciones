@@ -326,9 +326,15 @@ export default function GestionComercialProveedoresPanel() {
                               onClick={() => void quitarConvenio(p.rut, p.convenio!.oc)}
                               title={`Quitar la OC ${p.convenio.oc} de los convenios especiales`}
                               aria-label={`Quitar la OC ${p.convenio.oc} de los convenios especiales`}
-                              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-muted-foreground hover:bg-red-100 hover:text-red-700"
+                              className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-1.5 py-1 text-[10px] font-bold uppercase tracking-wide text-red-700 shadow-sm transition hover:border-red-300 hover:bg-red-100 hover:text-red-800"
                             >
-                              ✕
+                              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M3 6h18" />
+                                <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6M14 11v6" />
+                              </svg>
+                              Quitar
                             </button>
                           </div>
                           <div className="text-base font-extrabold text-primary">{p.nombre}</div>
