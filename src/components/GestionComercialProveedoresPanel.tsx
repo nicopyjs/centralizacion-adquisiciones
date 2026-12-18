@@ -123,6 +123,32 @@ export default function GestionComercialProveedoresPanel() {
     }
   }, []);
 
+  /** Saca una OC de los convenios especiales del proveedor (se puede volver a agregar con «+ Elegir OC»). */
+  const quitarConvenio = useCallback(
+    async (rut: string, oc: number) => {
+      const k = rutKey(rut);
+      const restantes = (convenios[k]?.ocs ?? []).filter((n) => n !== oc);
+      setConvenios((c) => ({
+        ...c,
+        [k]: { ...(c[k] ?? { cargando: false }), items: (c[k]?.items ?? []).filter((x) => x.oc !== oc), ocs: restantes, cargando: false, error: undefined },
+      }));
+      setAbierto(null);
+      try {
+        const r = await fetch("/api/proveedores/convenios", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rut, ocs: restantes }),
+        });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "No se pudo quitar la OC.");
+      } catch (e) {
+        // Sin guardar: se vuelve a leer lo que quedó en el servidor.
+        void cargarConvenios(rut, true);
+        setConvenios((c) => ({ ...c, [k]: { ...c[k], error: e instanceof Error ? e.message : "No se pudo quitar la OC." } }));
+      }
+    },
+    [convenios, cargarConvenios]
+  );
+
   useEffect(() => {
     // Carga inicial al abrir la pestaña: muestra el último cálculo y, si se está
     // actualizando por detrás, vuelve a mirar cada 8 s (hasta ~2 min).
@@ -293,7 +319,18 @@ export default function GestionComercialProveedoresPanel() {
                     <td className="px-4 py-4">
                       {p.convenio ? (
                         <div className="border-l-2 border-amber-400 pl-3">
-                          <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Convenio especial</div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Convenio especial</span>
+                            <button
+                              type="button"
+                              onClick={() => void quitarConvenio(p.rut, p.convenio!.oc)}
+                              title={`Quitar la OC ${p.convenio.oc} de los convenios especiales`}
+                              aria-label={`Quitar la OC ${p.convenio.oc} de los convenios especiales`}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-muted-foreground hover:bg-red-100 hover:text-red-700"
+                            >
+                              ✕
+                            </button>
+                          </div>
                           <div className="text-base font-extrabold text-primary">{p.nombre}</div>
                           <div className="text-[11px] text-muted-foreground">
                             {p.convenio.estado}

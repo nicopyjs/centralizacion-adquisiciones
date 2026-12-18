@@ -280,10 +280,10 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
               )}
             </div>
             {conLinea && !editando && (
-              <span className="text-xs text-muted-foreground">
-                Disponible:{" "}
-                <strong className={`tabular-nums ${disponible < 0 ? "text-red-700" : "text-emerald-700"}`}>{clp(disponible)}</strong>
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Línea disponible</span>
+                <strong className={`text-base font-extrabold tabular-nums ${disponible < 0 ? "text-red-700" : "text-emerald-700"}`}>{clp(disponible)}</strong>
+              </div>
             )}
             <button
               type="button"

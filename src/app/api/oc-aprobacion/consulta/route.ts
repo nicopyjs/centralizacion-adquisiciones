@@ -3,7 +3,7 @@ import { areasAprobador, puedeAprobar, puedeResponder } from "@/lib/aprobadores-
 import { correoHtml, logoIncrustado } from "@/lib/correo-html";
 import { DESTINATARIO_ADQUISICIONES } from "@/lib/correos";
 import { detalleOC } from "@/lib/defontana";
-import { GoogleAuthError, enviarCorreo, getGoogleEmail } from "@/lib/google-oauth";
+import { GoogleAuthError, enviarCorreo, getGoogleEmail, leerCorreoPedido } from "@/lib/google-oauth";
 import { ocsPorAprobar } from "@/lib/oc-aprobacion";
 import {
   aclararConsulta,
@@ -140,9 +140,15 @@ export async function POST(request: Request) {
       ? `${new URL(request.url).origin}/gestion-pedidos?pedido=${encodeURIComponent(oc.folio)}`
       : "";
 
+    // El solicitante (quien envió el pedido) va con copia para que sepa qué se está preguntando
+    // de su pedido. Su correo sale de la cadena guardada del pedido; sin ella, no hay a quién copiar.
+    const solicitante = oc.folio ? (await leerCorreoPedido(oc.folio).catch(() => null))?.remitente?.trim().toLowerCase() : undefined;
+    const cc =
+      solicitante && solicitante !== email.toLowerCase() && solicitante !== DESTINATARIO_ADQUISICIONES.toLowerCase() ? [solicitante] : [];
+
     await enviarCorreo(email, {
       para: [DESTINATARIO_ADQUISICIONES],
-      cc: [],
+      cc,
       asunto: `Consulta OC ${numero}${oc.folio ? ` · Pedido ${oc.folio}` : ""}`,
       texto: [
         "Estimados,",
