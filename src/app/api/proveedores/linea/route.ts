@@ -4,7 +4,7 @@ import { db } from "@/lib/chat";
 import { getCentrosNegocio } from "@/lib/centros";
 import { type LineaProveedor, lineaDeProveedor } from "@/lib/defontana";
 import { leerBaseContable, olvidarBaseContable } from "@/lib/movimientos-contables";
-import { PROVEEDORES_CON_LINEA } from "@/lib/proveedores-linea";
+import { PROVEEDORES_CON_LINEA, lineaVigente } from "@/lib/proveedores-linea";
 import { proveedorPorRut, rutClave, rutFormateado } from "@/lib/proveedores-maestro";
 
 export const maxDuration = 120;
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     const proveedor = {
       id: conv?.id ?? `rut-${rutClave(rut)}`,
       nombre: conv?.nombre ?? maestro!.nombre,
-      lineaPactada: conv?.lineaPactada ?? null,
+      lineaPactada: await lineaVigente(rut, conv?.lineaPactada ?? null),
       ...datos,
       condicionPago: datos.condicionPago || maestro?.condicionPago || "",
       calculado: Date.now(),
@@ -84,13 +84,14 @@ export async function GET(request: Request) {
     }
     return Promise.all(
       PROVEEDORES_CON_LINEA.map(async (p) => {
+        const lineaPactada = (await lineaVigente(p.rut, p.lineaPactada)) ?? p.lineaPactada;
         const datos = await lineaDeProveedor(p.rut, nombresCentro, base);
         const calculado = Date.now();
         // Un cálculo con partes fallidas no reemplaza al último bueno.
         if (datos.avisos.length === 0) {
           await db().set(clave(p.id), { calculado, datos } satisfies Guardado, { ex: TTL_SEGUNDOS }).catch(() => {});
         }
-        return { ...p, ...datos, calculado };
+        return { ...p, lineaPactada, ...datos, calculado };
       })
     );
   }
@@ -100,7 +101,13 @@ export async function GET(request: Request) {
       PROVEEDORES_CON_LINEA.map((p) => db().get<Guardado>(clave(p.id)).catch(() => null))
     );
     if (guardados.every((g) => g?.datos)) {
-      const proveedores = PROVEEDORES_CON_LINEA.map((p, i) => ({ ...p, ...guardados[i]!.datos, calculado: guardados[i]!.calculado }));
+      const lineas = await Promise.all(PROVEEDORES_CON_LINEA.map((p) => lineaVigente(p.rut, p.lineaPactada)));
+      const proveedores = PROVEEDORES_CON_LINEA.map((p, i) => ({
+        ...p,
+        lineaPactada: lineas[i] ?? p.lineaPactada,
+        ...guardados[i]!.datos,
+        calculado: guardados[i]!.calculado,
+      }));
       const viejo = Math.min(...proveedores.map((p) => p.calculado)) < Date.now() - FRESCO_MS;
       let actualizando = false;
       if (viejo) {

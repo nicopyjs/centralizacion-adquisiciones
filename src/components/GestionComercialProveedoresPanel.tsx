@@ -595,7 +595,7 @@ export default function GestionComercialProveedoresPanel() {
       <p className="text-xs text-muted-foreground">
         Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar − tarjeta de crédito por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
-        información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. Las líneas pactadas son valores de prueba que pueden cambiar; el resto sale de
+        información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. La línea pactada se edita desde las estadísticas comerciales (ícono de gráfico junto a las OC); el resto sale de
         Defontana.
       </p>
       {estadisticas && (
@@ -607,6 +607,13 @@ export default function GestionComercialProveedoresPanel() {
           tarjeta={estadisticas.tarjetaPendiente === undefined ? 0 : estadisticas.tarjetaPendiente}
           anticipos={estadisticas.anticipos ?? null}
           ocVivas={estadisticas.ocsSinConsumir}
+          lineaPactada={estadisticas.lineaPactada}
+          onLineaCambiada={(monto) => {
+            const cambiar = (p: Proveedor) => (p.rut === estadisticas.rut ? { ...p, lineaPactada: monto } : p);
+            setDatos((d) => (d ? d.map(cambiar) : d));
+            setElegido((e) => (e ? cambiar(e) : e));
+            setEstadisticas((e) => (e ? cambiar(e) : e));
+          }}
           onCerrar={() => setEstadisticas(null)}
         />
       )}

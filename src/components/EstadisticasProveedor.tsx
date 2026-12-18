@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { generarPdfEstadisticas, type Fila } from "@/lib/estadisticas-pdf";
 
 /** Sobre este porcentaje del total comprometido, las OC vivas piden revisión urgente. */
 const LIMITE_OC_VIVAS = 20;
@@ -14,6 +15,10 @@ type Props = {
   tarjeta: number | null;
   anticipos: number | null;
   ocVivas: number | null;
+  /** null o 0 = sin línea pactada. */
+  lineaPactada: number | null;
+  /** Se llama con el monto nuevo una vez guardado, para que la tabla de atrás se actualice. */
+  onLineaCambiada: (monto: number) => void;
   onCerrar: () => void;
 };
 
@@ -36,12 +41,17 @@ function Cifra({ children }: { children: React.ReactNode }) {
   return <span className="inline-block min-w-[6.5rem] text-right xl:min-w-[7.5rem]">{children}</span>;
 }
 
-export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, tarjeta, anticipos, ocVivas, onCerrar }: Props) {
+export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, tarjeta, anticipos, ocVivas, lineaPactada, onLineaCambiada, onCerrar }: Props) {
   const [compras, setCompras] = useState<{ porAnio: Record<string, number>; hasta: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [oc, setOc] = useState<{ estado: string; cantidad: number; total: number }[] | null>(null);
   const [errorOc, setErrorOc] = useState<string | null>(null);
   const caja = useRef<HTMLDivElement>(null);
+  const [editando, setEditando] = useState(false);
+  const [borrador, setBorrador] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [errorLinea, setErrorLinea] = useState<string | null>(null);
+  const [generando, setGenerando] = useState(false);
 
   useEffect(() => {
     let vigente = true;
@@ -111,6 +121,85 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
   ];
   const totalOc = (oc ?? []).reduce((a, e) => a + e.total, 0);
 
+  const conLinea = lineaPactada !== null && lineaPactada > 0;
+  const disponible = (lineaPactada ?? 0) - subtotal;
+
+  function empezarEdicion() {
+    setBorrador(conLinea ? String(lineaPactada) : "");
+    setErrorLinea(null);
+    setEditando(true);
+  }
+
+  async function guardarLinea() {
+    const digitos = borrador.replace(/\D/g, "");
+    if (!digitos) {
+      setErrorLinea("Escribe el monto en pesos (0 si no tiene línea).");
+      return;
+    }
+    const monto = Number(digitos);
+    setGuardando(true);
+    setErrorLinea(null);
+    try {
+      const res = await fetch("/api/proveedores/linea-pactada", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rut, monto }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudo guardar.");
+      onLineaCambiada(d.lineaPactada ?? monto);
+      setEditando(false);
+    } catch (e) {
+      setErrorLinea(e instanceof Error ? e.message : "No se pudo conectar. Reintenta.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function descargarPdf() {
+    setGenerando(true);
+    try {
+      const logo = await fetch("/neb-logo.jpg")
+        .then((r) => (r.ok ? r.arrayBuffer() : undefined))
+        .catch(() => undefined);
+      const filasObl: Fila[] = [
+        { concepto: "Facturas", valor: facturas },
+        { concepto: "Cheques", valor: cheques },
+        { concepto: "Tarjeta de crédito", valor: tarjeta },
+        { concepto: "Anticipos", valor: anticipos === null ? null : anticipos === 0 ? 0 : -anticipos },
+        { concepto: "Sub-total", valor: subtotal, fuerte: true },
+        { concepto: "OC vivas sin facturar", valor: ocVivas },
+      ];
+      const bytes = await generarPdfEstadisticas(
+        {
+          nombre,
+          rut,
+          fecha: new Date().toLocaleDateString("es-CL").replace(/\//g, "-"),
+          lineaPactada,
+          usada: subtotal,
+          obligacion: { filas: filasObl, total, ocVivasPct: ocVivas === null ? null : porciento(ocVivas, total), urgente, incompleto: !completo },
+          compras: compras ? { filas: periodos.map((p) => ({ concepto: p.nombre, valor: p.monto })), total: totalCompras, hasta: compras.hasta } : null,
+          capacidad: facturado === null ? null : { facturado, filas: capacidad.map(([concepto, valor]) => ({ concepto, valor })) },
+          oc,
+        },
+        logo
+      );
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Estadisticas comerciales - ${nombre} - ${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      console.error("PDF de estadísticas:", e);
+      alert("No se pudo generar el PDF. Reintenta.");
+    } finally {
+      setGenerando(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-[60] grid place-items-center bg-primary/50 p-2 xl:p-4 backdrop-blur-[2px]"
@@ -136,6 +225,75 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
               <strong className="text-base font-extrabold text-foreground">{nombre}</strong> · {new Date().toLocaleDateString("es-CL")}
             </span>
           </h3>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Línea pactada</span>
+              {editando ? (
+                <>
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    value={borrador}
+                    onChange={(e) => {
+                      const n = e.target.value.replace(/\D/g, "");
+                      setBorrador(n ? Number(n).toLocaleString("es-CL") : "");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void guardarLinea();
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setEditando(false);
+                      }
+                    }}
+                    placeholder="150.000.000"
+                    aria-label="Línea pactada en pesos"
+                    className="w-36 rounded-lg border border-border bg-background px-2 py-1 text-right text-sm tabular-nums outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void guardarLinea()}
+                    disabled={guardando}
+                    className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                  >
+                    {guardando ? "Guardando…" : "Guardar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditando(false)}
+                    disabled={guardando}
+                    className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                  >
+                    Cancelar
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong className="text-base font-extrabold tabular-nums text-foreground">{conLinea ? clp(lineaPactada!) : "Sin línea"}</strong>
+                  <button
+                    type="button"
+                    onClick={empezarEdicion}
+                    className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                  >
+                    ✎ Editar
+                  </button>
+                </>
+              )}
+            </div>
+            {conLinea && !editando && (
+              <span className="text-xs text-muted-foreground">
+                Disponible:{" "}
+                <strong className={`tabular-nums ${disponible < 0 ? "text-red-700" : "text-emerald-700"}`}>{clp(disponible)}</strong>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void descargarPdf()}
+              disabled={generando}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            >
+              {generando ? "Generando…" : "⬇ PDF"}
+            </button>
+          </div>
           <button
             type="button"
             onClick={onCerrar}
@@ -145,6 +303,12 @@ export default function EstadisticasProveedor({ nombre, rut, facturas, cheques, 
             ✕
           </button>
         </div>
+
+        {errorLinea && (
+          <p role="alert" className="mt-2 text-right text-xs font-semibold text-destructive">
+            {errorLinea}
+          </p>
+        )}
 
         <div className="mt-3 grid gap-3 xl:mt-4 xl:gap-4 lg:grid-cols-2">
           <section className="overflow-x-auto rounded-xl border border-border p-3 xl:p-4">
