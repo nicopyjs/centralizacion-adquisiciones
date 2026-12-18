@@ -15,6 +15,7 @@ type DocPendiente = {
   esTarjeta?: boolean;
   oc?: string;
   centro?: string;
+  cuotas?: { vence: string; deuda: number; abonos: number; saldo: number }[];
 };
 type OCSinConsumir = { numero: number; fecha: string; centro: string; estado: string; total: number; facturado: number; pendiente: number };
 type Proveedor = {
@@ -564,29 +565,59 @@ export default function GestionComercialProveedoresPanel() {
                                         {!esCh && <th className="pr-6">OC asociada</th>}
                                         {!esCh && <th className="px-4 text-center">Centro de Negocio</th>}
                                         <th className="pr-6">Vence</th>
-                                        <th className="text-right">Saldo</th>
+                                        {!esCh && <th className="pl-4 text-right">Deuda</th>}
+                                        {!esCh && <th className="pl-4 text-right">Abonos</th>}
+                                        <th className="pl-4 text-right">Saldo</th>
                                       </tr>
                                     </thead>
                                     <tbody>
-                                      {docs.map((d) => (
-                                        <tr key={`${d.cuenta}-${d.tipo}-${d.numero}`} className="border-t border-border">
-                                          <td className="py-1 font-semibold tabular-nums">
-                                            {d.tipo} {d.numero}
-                                          </td>
-                                          {!esCh && <td className="pr-6 tabular-nums">{d.oc ?? "—"}</td>}
-                                          {!esCh && <td className="px-4">{d.centro ?? "—"}</td>}
-                                          <td className={`whitespace-nowrap pr-6 ${d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}`}>
-                                            {fecha(d.vence)}
-                                            {d.vence && d.vence < hoy && d.monto > 0 ? " · vencido" : ""}
-                                          </td>
-                                          <td className={`text-right tabular-nums ${d.monto < 0 ? "text-emerald-700" : ""}`}>
-                                            {clp(d.monto)}
-                                          </td>
-                                        </tr>
-                                      ))}
+                                      {docs.map((d) => {
+                                        const cuotas = !esCh ? (d.cuotas ?? []) : [];
+                                        const deuda = cuotas.length ? cuotas.reduce((a, c) => a + c.deuda, 0) : d.monto;
+                                        const abonos = cuotas.reduce((a, c) => a + c.abonos, 0);
+                                        return (
+                                          <Fragment key={`${d.cuenta}-${d.tipo}-${d.numero}`}>
+                                            <tr className="border-t border-border">
+                                              <td className="py-1 font-semibold tabular-nums">
+                                                {d.tipo} {d.numero}
+                                                {cuotas.length > 1 && <span className="ml-2 text-[10px] font-normal text-muted-foreground">{cuotas.length} cuotas</span>}
+                                              </td>
+                                              {!esCh && <td className="pr-6 tabular-nums">{d.oc ?? "—"}</td>}
+                                              {!esCh && <td className="px-4">{d.centro ?? "—"}</td>}
+                                              <td className={`whitespace-nowrap pr-6 ${d.vence && d.vence < hoy && d.monto > 0 ? "font-semibold text-red-700" : ""}`}>
+                                                {fecha(d.vence)}
+                                                {d.vence && d.vence < hoy && d.monto > 0 ? " · vencido" : ""}
+                                              </td>
+                                              {!esCh && <td className="whitespace-nowrap pl-4 text-right tabular-nums">{clp(deuda)}</td>}
+                                              {!esCh && <td className="whitespace-nowrap pl-4 text-right tabular-nums text-emerald-700">{abonos > 0 ? clp(abonos) : "—"}</td>}
+                                              <td className={`whitespace-nowrap pl-4 text-right tabular-nums ${d.monto < 0 ? "text-emerald-700" : ""}`}>{clp(d.monto)}</td>
+                                            </tr>
+                                            {cuotas.length > 1 &&
+                                              cuotas.map((c, i) => {
+                                                const pagada = c.saldo <= 0.5;
+                                                const vencida = !pagada && c.vence !== "" && c.vence < hoy;
+                                                return (
+                                                  <tr key={c.vence} className="bg-white/60 text-[11px] text-muted-foreground">
+                                                    <td colSpan={3} className="py-0.5 pl-5">
+                                                      ↳ Cuota {i + 1} de {cuotas.length}
+                                                      {pagada && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-px text-[10px] font-bold uppercase text-emerald-800">Pagada</span>}
+                                                    </td>
+                                                    <td className={`whitespace-nowrap pr-6 ${vencida ? "font-semibold text-red-700" : ""}`}>
+                                                      {fecha(c.vence)}
+                                                      {vencida ? " · vencida" : ""}
+                                                    </td>
+                                                    <td className="whitespace-nowrap pl-4 text-right tabular-nums">{clp(c.deuda)}</td>
+                                                    <td className="whitespace-nowrap pl-4 text-right tabular-nums text-emerald-700">{c.abonos > 0 ? clp(c.abonos) : "—"}</td>
+                                                    <td className={`whitespace-nowrap pl-4 text-right font-semibold tabular-nums ${pagada ? "" : "text-foreground"}`}>{clp(c.saldo)}</td>
+                                                  </tr>
+                                                );
+                                              })}
+                                          </Fragment>
+                                        );
+                                      })}
                                       {docs.length === 0 && (
                                         <tr>
-                                          <td colSpan={5} className="py-2 text-muted-foreground">
+                                          <td colSpan={esCh ? 3 : 7} className="py-2 text-muted-foreground">
                                             Sin documentos pendientes.
                                           </td>
                                         </tr>
@@ -598,7 +629,15 @@ export default function GestionComercialProveedoresPanel() {
                                           <td className="py-1.5" colSpan={esCh ? 2 : 4}>
                                             Total
                                           </td>
-                                          <td className="text-right tabular-nums">{clp(total)}</td>
+                                          {!esCh && (
+                                            <td className="pl-4 text-right tabular-nums">
+                                              {clp(docs.reduce((a, d) => a + (d.cuotas?.length ? d.cuotas.reduce((x, c) => x + c.deuda, 0) : d.monto), 0))}
+                                            </td>
+                                          )}
+                                          {!esCh && (
+                                            <td className="pl-4 text-right tabular-nums">{clp(docs.reduce((a, d) => a + (d.cuotas ?? []).reduce((x, c) => x + c.abonos, 0), 0))}</td>
+                                          )}
+                                          <td className="pl-4 text-right tabular-nums">{clp(total)}</td>
                                         </tr>
                                       </tfoot>
                                     )}
@@ -606,7 +645,7 @@ export default function GestionComercialProveedoresPanel() {
                                   <p className="mt-1 text-[11px] text-muted-foreground">
                                     {esTar
                                       ? "Compras pagadas con tarjeta (comprobante Pago_Con_TC), por cuota: saldo aún no pagado a la tarjeta en la cuenta 2.1.1010.30.20 Tarjeta Visa Empresa."
-                                      : "Saldo contable por documento en Defontana. Un saldo negativo es un monto a favor."}
+                                      : "Saldo contable por documento en Defontana, con el detalle de cada cuota: lo cargado (deuda), lo abonado y el saldo, según el informe «Documentos sin saldar» de la ficha. Un saldo negativo es un monto a favor."}
                                   </p>
                                 </>
                               );

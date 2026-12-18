@@ -2432,7 +2432,11 @@ export type DocPendienteProveedor = {
   oc?: string;
   /** Nombre del centro de negocio de la(s) OC asociada(s). */
   centro?: string;
+  /** Cuotas de la factura (una por vencimiento): lo cargado, lo abonado y el saldo de cada una. */
+  cuotas?: CuotaDoc[];
 };
+
+export type CuotaDoc = { vence: string; deuda: number; abonos: number; saldo: number };
 
 export type OCSinConsumir = {
   numero: number;
@@ -2497,18 +2501,27 @@ async function documentosPendientesProveedor(rut: string): Promise<DocPendienteP
     );
     for (const r of lote) partidas.push(...(r.documents ?? []));
   }
-  const porDoc = new Map<string, { cuenta: string; tipo: string; numero: string; neto: number; positivas: string[]; todas: string[] }>();
+  const porDoc = new Map<
+    string,
+    { cuenta: string; tipo: string; numero: string; neto: number; positivas: string[]; todas: string[]; cuotas: Map<string, { deuda: number; abonos: number }> }
+  >();
   for (const x of partidas) {
     const clave = `${x.idCuenta}|${x.idTipoDocumento}|${x.series ?? ""}|${x.number}`;
-    const d = porDoc.get(clave) ?? {
+    const d: NonNullable<ReturnType<typeof porDoc.get>> = porDoc.get(clave) ?? {
       cuenta: x.idCuenta ?? "",
       tipo: x.idTipoDocumento ?? "",
       numero: String(x.number ?? ""),
       neto: 0,
       positivas: [],
       todas: [],
+      cuotas: new Map(),
     };
     const venc = (x.expirationDate ?? "").slice(0, 10);
+    const monto = Number(x.amount) || 0;
+    const cuota = d.cuotas.get(venc) ?? { deuda: 0, abonos: 0 };
+    if (monto > 0) cuota.deuda += monto;
+    else cuota.abonos -= monto;
+    d.cuotas.set(venc, cuota);
     d.neto += Number(x.amount) || 0;
     d.todas.push(venc);
     if ((Number(x.amount) || 0) > 0) d.positivas.push(venc);
@@ -2523,7 +2536,12 @@ async function documentosPendientesProveedor(rut: string): Promise<DocPendienteP
       monto: d.neto,
       vence: (d.positivas.length > 0 ? d.positivas : d.todas).sort()[0] ?? "",
       esCheque: d.cuenta === CUENTA_CHEQUES_POR_PAGAR,
+      cuotas: Array.from(d.cuotas.entries())
+        .map(([vence, c]) => ({ vence, deuda: c.deuda, abonos: c.abonos, saldo: c.deuda - c.abonos }))
+        .sort((a, b) => a.vence.localeCompare(b.vence)),
     }))
+    // El vencimiento que importa es el de la primera cuota que aún tiene saldo.
+    .map((d) => ({ ...d, vence: d.cuotas.find((c) => c.saldo > 0.5)?.vence ?? d.vence }))
     .sort((a, b) => a.vence.localeCompare(b.vence));
 }
 
