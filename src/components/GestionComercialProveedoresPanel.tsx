@@ -1,8 +1,9 @@
 "use client";
 
+import ConveniosEspecialesDialogo from "@/components/ConveniosEspecialesDialogo";
 import DialogoComprobante from "@/components/DialogoComprobante";
 import EstadisticasProveedor from "@/components/EstadisticasProveedor";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 type DocPendiente = {
   cuenta: string;
@@ -34,7 +35,13 @@ type Proveedor = {
   condicionPago: string;
   avisos: string[];
   calculado: number;
+  /** Solo en las filas de convenio especial (una OC): su línea pactada es el monto de la OC. */
+  convenio?: { oc: number; estado: string; fecha: string; centro: string };
 };
+type ConvenioCalculado = Omit<Proveedor, "id" | "nombre" | "calculado" | "convenio"> & { oc: number; estado: string; fecha: string; centro: string; lineaPactada: number };
+type EstadoConvenios = { items: ConvenioCalculado[]; ocs: number[]; cargando: boolean; error?: string; calculado?: number };
+
+const rutKey = (r: string) => r.replace(/[^0-9kK]/g, "").replace(/^0+/, "").toUpperCase();
 
 const clp = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(Math.round(n)).toLocaleString("es-CL")}`;
 const fecha = (iso: string) => (iso ? iso.split("-").reverse().join("-") : "—");
@@ -62,6 +69,9 @@ export default function GestionComercialProveedoresPanel() {
   const [verComprobante, setVerComprobante] = useState<{ titulo: string; consulta: string } | null>(null);
   const [verAplicados, setVerAplicados] = useState(false);
   const [estadisticas, setEstadisticas] = useState<Proveedor | null>(null);
+  const [convenios, setConvenios] = useState<Record<string, EstadoConvenios>>({});
+  const [selector, setSelector] = useState<Proveedor | null>(null);
+  const conveniosPedidos = useRef(new Set<string>());
   const [abierto, setAbierto] = useState<{ id: string; col: "factura" | "cheque" | "tarjeta" | "oc" | "anticipo" } | null>(null);
 
   const cargar = useCallback(async (refrescar: boolean, silencioso = false): Promise<boolean> => {
@@ -83,6 +93,22 @@ export default function GestionComercialProveedoresPanel() {
       return false;
     } finally {
       if (!silencioso) setCargando(false);
+    }
+  }, []);
+
+  const cargarConvenios = useCallback(async (rut: string, refrescar = false) => {
+    const k = rutKey(rut);
+    setConvenios((c) => ({ ...c, [k]: { items: c[k]?.items ?? [], ocs: c[k]?.ocs ?? [], cargando: true } }));
+    try {
+      const r = await fetch(`/api/proveedores/convenios?rut=${encodeURIComponent(rut)}${refrescar ? "&refrescar=1" : ""}`, { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudieron calcular los convenios.");
+      setConvenios((c) => ({ ...c, [k]: { items: d.convenios, ocs: d.ocs ?? [], cargando: false, calculado: d.calculado } }));
+    } catch (e) {
+      setConvenios((c) => ({
+        ...c,
+        [k]: { items: c[k]?.items ?? [], ocs: c[k]?.ocs ?? [], cargando: false, error: e instanceof Error ? e.message : "Error de red." },
+      }));
     }
   }, []);
 
@@ -177,6 +203,31 @@ export default function GestionComercialProveedoresPanel() {
   const lista = elegido ? [elegido] : datos;
   const calculado = datos?.length ? Math.min(...datos.map((p) => p.calculado)) : null;
 
+  // Convenios especiales de cada proveedor a la vista: se piden una vez.
+  const rutsVisibles = (lista ?? []).map((p) => p.rut).join("|");
+  useEffect(() => {
+    for (const rut of rutsVisibles.split("|").filter(Boolean)) {
+      const k = rutKey(rut);
+      if (conveniosPedidos.current.has(k)) continue;
+      conveniosPedidos.current.add(k);
+      void cargarConvenios(rut);
+    }
+  }, [rutsVisibles, cargarConvenios]);
+
+  /** Cada convenio especial se muestra como una fila más, con las mismas columnas que el proveedor. */
+  const filas: Proveedor[] = (lista ?? []).flatMap((p) => [
+    p,
+    ...(convenios[rutKey(p.rut)]?.items ?? []).map(
+      (c): Proveedor => ({
+        ...c,
+        id: `${p.id}-oc${c.oc}`,
+        nombre: `OC ${c.oc}`,
+        calculado: convenios[rutKey(p.rut)]?.calculado ?? p.calculado,
+        convenio: { oc: c.oc, estado: c.estado, fecha: c.fecha, centro: c.centro },
+      })
+    ),
+  ]);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -187,7 +238,10 @@ export default function GestionComercialProveedoresPanel() {
         </p>
         <button
           type="button"
-          onClick={() => void cargar(true)}
+          onClick={() => {
+            void cargar(true);
+            for (const p of lista ?? []) void cargarConvenios(p.rut, true);
+          }}
           disabled={cargando}
           className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-60"
         >
@@ -254,14 +308,14 @@ export default function GestionComercialProveedoresPanel() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {!lista && cargando && (
+            {!filas.length && cargando && (
               <tr>
                 <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
                   Calculando la línea con los datos de Defontana… puede tardar hasta un minuto.
                 </td>
               </tr>
             )}
-            {lista?.map((p) => {
+            {filas.map((p) => {
               const partes = [p.facturasPendientes, p.chequesPendientes, p.tarjetaPendiente === undefined ? 0 : p.tarjetaPendiente];
               const completo = partes.every((x) => x !== null);
               const anticipos = p.anticipos ?? 0;
@@ -288,10 +342,38 @@ export default function GestionComercialProveedoresPanel() {
               };
               return (
                 <Fragment key={p.id}>
-                  <tr className="align-middle">
+                  <tr className={`align-middle ${p.convenio ? "bg-amber-50/60" : ""}`}>
                     <td className="px-4 py-4">
-                      <div className="text-base font-extrabold text-primary">{p.nombre}</div>
-                      <div className="text-[11px] text-muted-foreground">{p.rut}</div>
+                      {p.convenio ? (
+                        <div className="border-l-2 border-amber-400 pl-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Convenio especial</div>
+                          <div className="text-base font-extrabold text-primary">{p.nombre}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {p.convenio.estado}
+                            {p.convenio.fecha ? ` · ${fecha(p.convenio.fecha)}` : ""}
+                            {p.convenio.centro ? ` · ${p.convenio.centro}` : ""}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="text-base font-extrabold text-primary">{p.nombre}</div>
+                          <div className="text-[11px] text-muted-foreground">{p.rut}</div>
+                          <button
+                            type="button"
+                            onClick={() => setSelector(p)}
+                            className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-blue-50"
+                          >
+                            <span aria-hidden="true">+</span> Convenios Especiales
+                            {(convenios[rutKey(p.rut)]?.ocs.length ?? 0) > 0 && (
+                              <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">{convenios[rutKey(p.rut)]!.ocs.length}</span>
+                            )}
+                            {convenios[rutKey(p.rut)]?.cargando && <span className="text-[10px] font-normal text-muted-foreground">calculando…</span>}
+                          </button>
+                          {convenios[rutKey(p.rut)]?.error && (
+                            <div className="mt-1 max-w-[16rem] text-[11px] text-red-700">{convenios[rutKey(p.rut)]!.error}</div>
+                          )}
+                        </>
+                      )}
                     </td>
                     <td className="px-4 py-4 text-center font-semibold tabular-nums">{conLinea ? clp(p.lineaPactada!) : <span className="font-normal text-muted-foreground">Sin línea</span>}</td>
                     <td className="px-4 py-4 text-center tabular-nums">{cifra(p.facturasPendientes, "factura")}</td>
@@ -324,6 +406,7 @@ export default function GestionComercialProveedoresPanel() {
                     <td className="px-4 py-4 text-center text-muted-foreground" title="Informativo: no se descuenta de la línea disponible">
                       <span className="inline-flex items-center gap-2">
                         {cifra(p.ocsSinConsumir, "oc", "text-muted-foreground")}
+                        {!p.convenio && (
                         <button
                           type="button"
                           onClick={() => setEstadisticas(p)}
@@ -336,6 +419,7 @@ export default function GestionComercialProveedoresPanel() {
                             <path d="M13 2.05V11h8.95A10 10 0 0 0 13 2.05Z" />
                           </svg>
                         </button>
+                        )}
                       </span>
                     </td>
                     <td className="px-4 py-4 text-center text-muted-foreground">{condicionLegible(p.condicionPago)}</td>
@@ -596,7 +680,7 @@ export default function GestionComercialProveedoresPanel() {
         Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar − tarjeta de crédito por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. La línea pactada se edita desde las estadísticas comerciales (ícono de gráfico junto a las OC); el resto sale de
-        Defontana.
+        Defontana. Convenios especiales: cada OC elegida se muestra aparte, con su monto como línea pactada y lo que se debe por sus facturas y anticipos. Un cheque o cuota de tarjeta paga varias facturas a la vez, así que se reparte en proporción a lo que cada factura aportó al comprobante de pago.
       </p>
       {estadisticas && (
         <EstadisticasProveedor
@@ -615,6 +699,19 @@ export default function GestionComercialProveedoresPanel() {
             setEstadisticas((e) => (e ? cambiar(e) : e));
           }}
           onCerrar={() => setEstadisticas(null)}
+        />
+      )}
+      {selector && (
+        <ConveniosEspecialesDialogo
+          nombre={selector.nombre}
+          rut={selector.rut}
+          seleccionInicial={convenios[rutKey(selector.rut)]?.ocs ?? []}
+          onGuardado={() => {
+            const rut = selector.rut;
+            setSelector(null);
+            void cargarConvenios(rut, true);
+          }}
+          onCerrar={() => setSelector(null)}
         />
       )}
       {verComprobante && (

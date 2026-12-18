@@ -2996,3 +2996,235 @@ export async function ocPorEstadoProveedor(rut: string): Promise<OCPorEstado[]> 
   }
   return Array.from(porEstado.values()).sort((a, b) => a.estado.localeCompare(b.estado, "es"));
 }
+
+export type OCProveedorLista = { numero: number; fecha: string; estado: string; centro: string; total: number; comentario: string };
+
+/** OC de un proveedor de los últimos 2 años (sin las anuladas), para elegir las de un convenio especial. */
+export async function listarOCProveedor(rut: string, nombresCentro: Map<string, string> = new Map()): Promise<OCProveedorLista[]> {
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
+  const desde = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10);
+  type Fila = { number: number; status: string; totalLocalCurrency: string; emissionDate?: string; businessCenterId?: string; comment?: string | null };
+  const todas: Fila[] = [];
+  for (let pagina = 0; pagina < 10; pagina++) {
+    const r = await llamar<{ success: boolean; message?: string | null; data?: Fila[] }>(
+      `/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hoy}&ItemsPerPage=100&Page=${pagina}&Status=0&ProviderNameOrLegalCode=${encodeURIComponent(rut.replace(/\./g, ""))}`
+    );
+    if (!r.success) throw new Error(r.message || "No se pudieron leer las OC.");
+    todas.push(...(r.data ?? []));
+    if ((r.data?.length ?? 0) < 100) break;
+  }
+  return todas
+    .filter((o) => (o.status ?? "").trim().toLowerCase() !== "anulado")
+    .map((o) => {
+      const cod = (o.businessCenterId ?? "").trim();
+      return {
+        numero: o.number,
+        fecha: (o.emissionDate ?? "").slice(0, 10),
+        estado: (o.status ?? "").trim(),
+        centro: nombresCentro.get(cod) ?? cod,
+        total: soloEnteros(o.totalLocalCurrency),
+        comentario: (o.comment ?? "").trim(),
+      };
+    })
+    .sort((a, b) => b.numero - a.numero);
+}
+
+/** Lo mismo que `LineaProveedor`, pero de una sola OC: la «línea pactada» es el monto de la OC. */
+export type ConvenioOC = LineaProveedor & { oc: number; estado: string; fecha: string; centro: string; lineaPactada: number };
+
+/**
+ * Convenios especiales: para cada OC elegida, lo que se debe por ella. Las facturas y sus
+ * anticipos se ligan por número de documento. Un cheque (o cuota de tarjeta) paga varias
+ * facturas a la vez y no pertenece a una en particular: se reparte en proporción a lo que
+ * cada factura aportó al comprobante que lo emitió.
+ */
+export async function conveniosDeProveedor(
+  rut: string,
+  numerosOC: number[],
+  nombresCentro: Map<string, string> = new Map(),
+  base?: BaseContable
+): Promise<ConvenioOC[]> {
+  const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
+  const lineasP = lineasActualizadas(rut, base);
+  lineasP.catch(() => {});
+  const avisosComunes: string[] = [];
+
+  const [lista, pendientes] = await Promise.all([
+    listarOCProveedor(rut, nombresCentro).catch((e) => {
+      avisosComunes.push(`OC: ${e instanceof Error ? e.message : "error de Defontana"}`);
+      return [] as OCProveedorLista[];
+    }),
+    documentosPendientesProveedor(rut)
+      .then((d) => d.filter((x) => !x.esCheque))
+      .catch((e) => {
+        avisosComunes.push(`Facturas pendientes: ${e instanceof Error ? e.message : "error de Defontana"}`);
+        return null;
+      }),
+  ]);
+
+  // Facturas, NC y OC de cada convenio.
+  const porOC = await Promise.all(
+    numerosOC.map(async (n) => {
+      try {
+        const d = await llamar<{ documents?: DocDeOC[] }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${n}`);
+        const facturas = new Set<string>();
+        const nc = new Set<string>();
+        let facturado = 0;
+        for (const x of d.documents ?? []) {
+          const num = String(x.documentNumber ?? "").replace(/\.0$/, "");
+          const esNC = /^NC|nota de cr/i.test(x.documentType ?? "");
+          (esNC ? nc : facturas).add(num);
+          const t = Math.abs(Number(x.total) || 0);
+          facturado += esNC ? -t : t;
+        }
+        return { n, facturas, nc, facturado, error: "" };
+      } catch (e) {
+        return { n, facturas: new Set<string>(), nc: new Set<string>(), facturado: 0, error: e instanceof Error ? e.message : "error de Defontana" };
+      }
+    })
+  );
+
+  // NC pendientes que no vienen enlazadas: se ubica su OC por el comentario.
+  const ocDeNC = new Map<string, string>();
+  await Promise.all(
+    (pendientes ?? [])
+      .filter((d) => /^NC/i.test(d.tipo))
+      .map(async (d) => {
+        const oc = await ocDeNotaCredito(rut, d.tipo, d.numero).catch(() => "");
+        if (oc) ocDeNC.set(d.numero, oc);
+      })
+  );
+
+  // Cheques, tarjeta y anticipos del proveedor (con el comprobante que emitió cada cheque / cuota).
+  let cheques: DocPendienteProveedor[] = [];
+  let tarjeta: DocPendienteProveedor[] = [];
+  let anticipos: AnticipoDoc[] = [];
+  const emisor = new Map<string, { comp: string; fecha: string }>();
+  let lineasOk = true;
+  try {
+    const lineas = await lineasP;
+    cheques = await chequesPendientesProveedor(rut, lineas);
+    tarjeta = await tarjetaPendienteProveedor(rut, lineas);
+    anticipos = (await anticiposProveedor(rut, lineas)).detalle;
+    for (const l of lineas) {
+      if (rn(l.rut) !== rn(rut) || l.neto <= 0) continue;
+      const emite = (l.cuenta === CUENTA_CHEQUES_POR_PAGAR && l.origen === "Cheque por pagar") || (l.cuenta === CUENTA_TARJETA && l.origen === "Pago_Con_TC");
+      if (emite) emisor.set(`${l.cuenta}|${l.tipo}|${l.numero}`, { comp: l.comp, fecha: l.fecha });
+    }
+  } catch (e) {
+    lineasOk = false;
+    avisosComunes.push(`Cheques, tarjeta y anticipos: ${e instanceof Error ? e.message : "error de Defontana"}`);
+  }
+
+  // Facturas que pagó cada comprobante emisor (solo los de cheques y cuotas aún pendientes).
+  const comps = new Map<string, string>();
+  for (const c of cheques) {
+    const e = emisor.get(`${CUENTA_CHEQUES_POR_PAGAR}|${c.tipo}|${c.numero}`);
+    if (e) comps.set(e.comp, e.fecha);
+  }
+  for (const c of tarjeta) {
+    const e = emisor.get(`${CUENTA_TARJETA}|${c.tipo}|${c.numero}`);
+    if (e) comps.set(e.comp, e.fecha);
+  }
+  const pagaFacturas = new Map<string, { porFactura: Map<string, number>; total: number }>();
+  const lista8 = Array.from(comps.entries());
+  for (let i = 0; i < lista8.length; i += 8) {
+    await Promise.all(
+      lista8.slice(i, i + 8).map(async ([comp, fecha]) => {
+        const [tipo, numero] = comp.split("|");
+        try {
+          const v = await conReintento(() =>
+            llamar<{ detail?: DetalleVoucher }>(
+              `/api/Accounting/GetVoucher?VoucherType=${encodeURIComponent(tipo)}&Number=${numero}&FiscalYear=${fecha.slice(0, 4)}&Isopening=false`
+            )
+          );
+          const porFactura = new Map<string, number>();
+          let total = 0;
+          for (const l of v.detail ?? []) {
+            const cta = l.accountCode ?? "";
+            if (cta === CUENTA_CHEQUES_POR_PAGAR || cta === CUENTA_TARJETA || cta === CUENTA_ANTICIPOS) continue;
+            const monto = Number(l.debit) || 0;
+            const num = String(l.documentNumber ?? "").replace(/\.0$/, "");
+            if (monto <= 0 || !num || num === "0" || rn(l.fileId ?? "") !== rn(rut)) continue;
+            porFactura.set(num, (porFactura.get(num) ?? 0) + monto);
+            total += monto;
+          }
+          pagaFacturas.set(comp, { porFactura, total });
+        } catch {
+          // sin ese comprobante no se puede repartir: se avisa más abajo
+        }
+      })
+    );
+  }
+
+  const hoyOC = (estado: string) => ESTADOS_OC_VIVAS.includes(estado.trim().toLowerCase());
+  return porOC.map(({ n, facturas, nc, facturado, error }) => {
+    const meta = lista.find((o) => o.numero === n);
+    const total = meta?.total ?? 0;
+    const r: ConvenioOC = {
+      rut,
+      oc: n,
+      estado: meta?.estado ?? "",
+      fecha: meta?.fecha ?? "",
+      centro: meta?.centro ?? "",
+      lineaPactada: total,
+      ocsSinConsumir: null,
+      facturasPendientes: null,
+      chequesPendientes: lineasOk ? 0 : null,
+      tarjetaPendiente: lineasOk ? 0 : null,
+      anticipos: lineasOk ? 0 : null,
+      anticiposDetalle: [],
+      anticiposAplicados: [],
+      ocs: [],
+      documentos: [],
+      condicionPago: "",
+      avisos: [...avisosComunes],
+    };
+    if (!meta) r.avisos.push(`No encontré la OC ${n} entre las de este proveedor (últimos 2 años).`);
+    if (error) r.avisos.push(`Facturas de la OC: ${error}`);
+
+    // Facturas por pagar de esta OC (y sus NC).
+    if (pendientes) {
+      const docs = pendientes
+        .filter((d) => (/^NC/i.test(d.tipo) ? nc.has(d.numero) || ocDeNC.get(d.numero) === String(n) : facturas.has(d.numero)))
+        .map((d) => ({ ...d, oc: String(n), centro: meta?.centro || undefined }));
+      r.documentos.push(...docs);
+      r.facturasPendientes = docs.reduce((a, d) => a + d.monto, 0);
+    }
+
+    // Cheques y tarjeta: la parte de cada uno que corresponde a las facturas de esta OC.
+    let sinReparto = 0;
+    const repartir = (docs: DocPendienteProveedor[], cuenta: string) => {
+      let suma = 0;
+      for (const d of docs) {
+        const e = emisor.get(`${cuenta}|${d.tipo}|${d.numero}`);
+        const pago = e ? pagaFacturas.get(e.comp) : undefined;
+        if (!pago || pago.total <= 0) {
+          sinReparto++;
+          continue;
+        }
+        let aporte = 0;
+        for (const [num, monto] of pago.porFactura) if (facturas.has(num)) aporte += monto;
+        const parte = d.monto * (aporte / pago.total);
+        if (parte > 0.5) {
+          suma += parte;
+          r.documentos.push({ ...d, monto: parte });
+        }
+      }
+      return suma;
+    };
+    if (lineasOk) {
+      r.chequesPendientes = repartir(cheques, CUENTA_CHEQUES_POR_PAGAR);
+      r.tarjetaPendiente = repartir(tarjeta, CUENTA_TARJETA);
+      if (sinReparto > 0) r.avisos.push(`No pude ver qué facturas pagaron ${sinReparto} cheque(s) o cuota(s) de tarjeta; no se asignaron a esta OC.`);
+      r.anticiposDetalle = anticipos.filter((a) => facturas.has(a.numero));
+      r.anticipos = r.anticiposDetalle.reduce((a, d) => a + d.monto, 0);
+    }
+
+    // Lo que de la OC aún no se factura (informativo).
+    const pendienteFacturar = Math.max(0, total - facturado);
+    r.ocsSinConsumir = hoyOC(r.estado) ? pendienteFacturar : 0;
+    if (r.ocsSinConsumir > 0) r.ocs = [{ numero: n, fecha: r.fecha, centro: r.centro, estado: r.estado, total, facturado, pendiente: r.ocsSinConsumir }];
+    return r;
+  });
+}
