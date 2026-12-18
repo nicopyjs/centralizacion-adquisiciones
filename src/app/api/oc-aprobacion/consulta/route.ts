@@ -49,6 +49,17 @@ function tablaLineas(
   );
 }
 
+/**
+ * Correo de quien envió el pedido, para copiarlo en los avisos de la consulta. Sale de la cadena
+ * guardada del pedido; sin ella no hay a quién copiar. Nunca repite al remitente ni a un destinatario.
+ */
+async function copiaSolicitante(folio: string, excluir: string[]): Promise<string[]> {
+  if (!folio) return [];
+  const solicitante = (await leerCorreoPedido(folio).catch(() => null))?.remitente?.trim().toLowerCase();
+  if (!solicitante || excluir.some((e) => e.trim().toLowerCase() === solicitante)) return [];
+  return [solicitante];
+}
+
 /** La OC, solo si está pendiente y es de un área de quien consulta. */
 async function acceso(numero: number) {
   const email = await getGoogleEmail();
@@ -140,11 +151,8 @@ export async function POST(request: Request) {
       ? `${new URL(request.url).origin}/gestion-pedidos?pedido=${encodeURIComponent(oc.folio)}`
       : "";
 
-    // El solicitante (quien envió el pedido) va con copia para que sepa qué se está preguntando
-    // de su pedido. Su correo sale de la cadena guardada del pedido; sin ella, no hay a quién copiar.
-    const solicitante = oc.folio ? (await leerCorreoPedido(oc.folio).catch(() => null))?.remitente?.trim().toLowerCase() : undefined;
-    const cc =
-      solicitante && solicitante !== email.toLowerCase() && solicitante !== DESTINATARIO_ADQUISICIONES.toLowerCase() ? [solicitante] : [];
+    // El solicitante (quien envió el pedido) va con copia para que sepa qué se está preguntando de su pedido.
+    const cc = await copiaSolicitante(oc.folio, [email, DESTINATARIO_ADQUISICIONES]);
 
     await enviarCorreo(email, {
       para: [DESTINATARIO_ADQUISICIONES],
@@ -232,7 +240,7 @@ export async function PATCH(request: Request) {
     const titulo = `${aclarar ? "Consulta aclarada" : "Respuesta a la consulta"} de la OC ${numero}`;
     const avisado = await enviarCorreo(email, {
       para: [para],
-      cc: [],
+      cc: await copiaSolicitante(oc.folio, [email, para]),
       asunto: `${titulo}${oc.folio ? ` · Pedido ${oc.folio}` : ""}`,
       texto: [titulo, "", `Línea ${linea}. Consulta: ${consulta.mensaje}`, "", texto].join("\n"),
       html: correoHtml({
