@@ -1,5 +1,5 @@
 import { db } from "@/lib/chat";
-import { rutClave } from "@/lib/proveedores-maestro";
+import { proveedorPorRut, rutClave, rutFormateado } from "@/lib/proveedores-maestro";
 
 /**
  * Proveedores con línea de crédito. La línea pactada es un acuerdo comercial (no sale de
@@ -38,4 +38,41 @@ export async function lineaVigente(rut: string, inicial: number | null): Promise
 
 export async function guardarLineaPactada(rut: string, monto: number): Promise<void> {
   await db().set(clave(rut), Math.round(monto));
+}
+
+const PREFIJO = "linea-pactada:";
+
+/**
+ * Los proveedores que se muestran siempre en la lista: los iniciales y cualquier otro al que se le
+ * haya puesto una línea pactada (aunque se haya buscado a mano), con la línea vigente. Quien queda
+ * con línea 0 sale de la lista. Ordenados de mayor a menor línea pactada.
+ */
+export async function proveedoresConLinea(): Promise<ProveedorConLinea[]> {
+  const editadas = new Map<string, number>();
+  try {
+    const claves: string[] = [];
+    let cursor: string | number = 0;
+    for (let i = 0; i < 50; i++) {
+      const [siguiente, lote]: [string | number, string[]] = await db().scan(cursor, { match: `${PREFIJO}*`, count: 200 });
+      claves.push(...lote);
+      cursor = siguiente;
+      if (String(cursor) === "0") break;
+    }
+    if (claves.length > 0) {
+      const valores = await db().mget<(number | null)[]>(...claves);
+      claves.forEach((k, i) => {
+        const v = valores[i];
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) editadas.set(k.slice(PREFIJO.length), v);
+      });
+    }
+  } catch (e) {
+    console.error("[linea-proveedores] no pude leer las líneas editadas:", e instanceof Error ? e.message : e);
+  }
+  const lista: ProveedorConLinea[] = PROVEEDORES_CON_LINEA.map((p) => ({ ...p, lineaPactada: editadas.get(rutClave(p.rut)) ?? p.lineaPactada }));
+  for (const [k, monto] of editadas) {
+    if (monto <= 0 || lista.some((p) => rutClave(p.rut) === k)) continue;
+    const m = await proveedorPorRut(k).catch(() => undefined);
+    lista.push({ id: `rut-${k}`, nombre: m?.nombre ?? k, rut: m?.rut ?? rutFormateado(k), lineaPactada: monto });
+  }
+  return lista.filter((p) => p.lineaPactada > 0).sort((a, b) => b.lineaPactada - a.lineaPactada);
 }

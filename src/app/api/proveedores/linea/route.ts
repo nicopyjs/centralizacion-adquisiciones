@@ -4,7 +4,7 @@ import { db } from "@/lib/chat";
 import { getCentrosNegocio } from "@/lib/centros";
 import { type LineaProveedor, lineaDeProveedor } from "@/lib/defontana";
 import { leerBaseContable, olvidarBaseContable } from "@/lib/movimientos-contables";
-import { PROVEEDORES_CON_LINEA, lineaVigente } from "@/lib/proveedores-linea";
+import { PROVEEDORES_CON_LINEA, lineaVigente, proveedoresConLinea } from "@/lib/proveedores-linea";
 import { proveedorPorRut, rutClave, rutFormateado } from "@/lib/proveedores-maestro";
 
 export const maxDuration = 120;
@@ -65,10 +65,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ proveedores: [proveedor], actualizando: false });
   }
   const clave = (id: string) => `linea-proveedor:${id}`;
+  const lista = await proveedoresConLinea();
 
-  async function recalcular(forzarPlanilla: boolean) {
-    // Base de cheques y anticipos: la planilla + la API solo para los últimos días. Si la
-    // planilla no se puede leer, se calcula todo por la API (más lento).
+  /** Base de cheques y anticipos (la planilla + la API solo para los últimos días) y nombres de centros. */
+  async function contexto(forzarPlanilla: boolean) {
+    // Si la planilla no se puede leer, se calcula todo por la API (más lento).
     let base: Awaited<ReturnType<typeof leerBaseContable>> | undefined;
     if (forzarPlanilla) await olvidarBaseContable();
     try {
@@ -82,54 +83,52 @@ export async function GET(request: Request) {
     } catch {
       // sin catálogo: se muestra el código
     }
-    return Promise.all(
-      PROVEEDORES_CON_LINEA.map(async (p) => {
-        const lineaPactada = (await lineaVigente(p.rut, p.lineaPactada)) ?? p.lineaPactada;
-        const datos = await lineaDeProveedor(p.rut, nombresCentro, base);
-        const calculado = Date.now();
-        // Un cálculo con partes fallidas no reemplaza al último bueno.
-        if (datos.avisos.length === 0) {
-          await db().set(clave(p.id), { calculado, datos } satisfies Guardado, { ex: TTL_SEGUNDOS }).catch(() => {});
-        }
-        return { ...p, lineaPactada, ...datos, calculado };
-      })
-    );
+    return { base, nombresCentro };
+  }
+
+  async function calcular(p: (typeof lista)[number], ctx: Awaited<ReturnType<typeof contexto>>) {
+    const datos = await lineaDeProveedor(p.rut, ctx.nombresCentro, ctx.base);
+    const calculado = Date.now();
+    // Un cálculo con partes fallidas no reemplaza al último bueno.
+    if (datos.avisos.length === 0) {
+      await db().set(clave(p.id), { calculado, datos } satisfies Guardado, { ex: TTL_SEGUNDOS }).catch(() => {});
+    }
+    return { ...p, ...datos, calculado };
+  }
+
+  async function recalcular(forzarPlanilla: boolean) {
+    const ctx = await contexto(forzarPlanilla);
+    return Promise.all(lista.map((p) => calcular(p, ctx)));
   }
 
   if (!refrescar) {
-    const guardados = await Promise.all(
-      PROVEEDORES_CON_LINEA.map((p) => db().get<Guardado>(clave(p.id)).catch(() => null))
-    );
-    if (guardados.every((g) => g?.datos)) {
-      const lineas = await Promise.all(PROVEEDORES_CON_LINEA.map((p) => lineaVigente(p.rut, p.lineaPactada)));
-      const proveedores = PROVEEDORES_CON_LINEA.map((p, i) => ({
-        ...p,
-        lineaPactada: lineas[i] ?? p.lineaPactada,
-        ...guardados[i]!.datos,
-        calculado: guardados[i]!.calculado,
-      }));
-      const viejo = Math.min(...proveedores.map((p) => p.calculado)) < Date.now() - FRESCO_MS;
-      let actualizando = false;
-      if (viejo) {
-        // Un solo recálculo a la vez: el candado vence solo por si el proceso se corta.
-        const tomado = await db().set(CLAVE_CANDADO, "1", { nx: true, ex: 150 }).catch(() => null);
-        if (tomado) {
-          actualizando = true;
-          after(async () => {
-            try {
-              await recalcular(false);
-            } catch (e) {
-              console.error("[linea-proveedores] recálculo en segundo plano:", e instanceof Error ? e.message : e);
-            } finally {
-              await db().del(CLAVE_CANDADO).catch(() => {});
-            }
-          });
-        } else {
-          actualizando = true; // otro recálculo ya está en curso
-        }
+    const guardados = await Promise.all(lista.map((p) => db().get<Guardado>(clave(p.id)).catch(() => null)));
+    // Solo se calculan los que nunca se han calculado (p. ej. uno al que recién se le puso línea).
+    const faltan = lista.filter((_, i) => !guardados[i]?.datos);
+    const ctx = faltan.length > 0 ? await contexto(false) : null;
+    const nuevos = new Map((await Promise.all(faltan.map((p) => calcular(p, ctx!)))).map((r) => [r.id, r]));
+    const proveedores = lista.map((p, i) => nuevos.get(p.id) ?? { ...p, ...guardados[i]!.datos, calculado: guardados[i]!.calculado });
+    const viejo = Math.min(...proveedores.map((p) => p.calculado)) < Date.now() - FRESCO_MS;
+    let actualizando = false;
+    if (viejo) {
+      // Un solo recálculo a la vez: el candado vence solo por si el proceso se corta.
+      const tomado = await db().set(CLAVE_CANDADO, "1", { nx: true, ex: 150 }).catch(() => null);
+      if (tomado) {
+        actualizando = true;
+        after(async () => {
+          try {
+            await recalcular(false);
+          } catch (e) {
+            console.error("[linea-proveedores] recálculo en segundo plano:", e instanceof Error ? e.message : e);
+          } finally {
+            await db().del(CLAVE_CANDADO).catch(() => {});
+          }
+        });
+      } else {
+        actualizando = true; // otro recálculo ya está en curso
       }
-      return NextResponse.json({ proveedores, actualizando });
     }
+    return NextResponse.json({ proveedores, actualizando });
   }
   const proveedores = await recalcular(refrescar);
   return NextResponse.json({ proveedores, actualizando: false });

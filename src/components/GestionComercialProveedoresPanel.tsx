@@ -237,7 +237,8 @@ export default function GestionComercialProveedoresPanel() {
     );
   }
 
-  const lista = elegido ? [elegido] : datos;
+  // Siempre de mayor a menor línea pactada.
+  const lista = elegido ? [elegido] : datos ? [...datos].sort((a, b) => (b.lineaPactada ?? 0) - (a.lineaPactada ?? 0)) : datos;
   const calculado = datos?.length ? Math.min(...datos.map((p) => p.calculado)) : null;
 
   // Convenios especiales de cada proveedor a la vista: se piden una vez.
@@ -809,6 +810,8 @@ export default function GestionComercialProveedoresPanel() {
             setDatos((d) => (d ? d.map(cambiar) : d));
             setElegido((e) => (e ? cambiar(e) : e));
             setEstadisticas((e) => (e ? cambiar(e) : e));
+            // Quien queda con línea entra a la lista principal (y quien queda sin línea sale): se vuelve a leer sin avisar.
+            void cargar(false, true);
           }}
           onCerrar={() => setEstadisticas(null)}
         />
