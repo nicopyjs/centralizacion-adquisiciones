@@ -1,6 +1,7 @@
 "use client";
 
 import ConveniosEspecialesDialogo from "@/components/ConveniosEspecialesDialogo";
+import DetalleConvenio, { type DocConvenioUI, type ResumenUI } from "@/components/DetalleConvenio";
 import DialogoComprobante from "@/components/DialogoComprobante";
 import EstadisticasProveedor from "@/components/EstadisticasProveedor";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -37,9 +38,17 @@ type Proveedor = {
   avisos: string[];
   calculado: number;
   /** Solo en las filas de convenio especial (una OC): su línea pactada es el monto de la OC. */
-  convenio?: { oc: number; estado: string; fecha: string; centro: string };
+  convenio?: { oc: number; estado: string; fecha: string; centro: string; docs: DocConvenioUI[]; resumen: ResumenUI };
 };
-type ConvenioCalculado = Omit<Proveedor, "id" | "nombre" | "calculado" | "convenio"> & { oc: number; estado: string; fecha: string; centro: string; lineaPactada: number };
+type ConvenioCalculado = Omit<Proveedor, "id" | "nombre" | "calculado" | "convenio"> & {
+  oc: number;
+  estado: string;
+  fecha: string;
+  centro: string;
+  lineaPactada: number;
+  docs: DocConvenioUI[];
+  resumen: ResumenUI;
+};
 type EstadoConvenios = { items: ConvenioCalculado[]; ocs: number[]; cargando: boolean; error?: string; calculado?: number };
 
 const rutKey = (r: string) => r.replace(/[^0-9kK]/g, "").replace(/^0+/, "").toUpperCase();
@@ -224,7 +233,7 @@ export default function GestionComercialProveedoresPanel() {
         id: `${p.id}-oc${c.oc}`,
         nombre: `OC ${c.oc}`,
         calculado: convenios[rutKey(p.rut)]?.calculado ?? p.calculado,
-        convenio: { oc: c.oc, estado: c.estado, fecha: c.fecha, centro: c.centro },
+        convenio: { oc: c.oc, estado: c.estado, fecha: c.fecha, centro: c.centro, docs: c.docs ?? [], resumen: c.resumen },
       })
     );
 
@@ -394,8 +403,16 @@ export default function GestionComercialProveedoresPanel() {
                   {abierto?.id === p.id && (
                     <tr>
                       <td colSpan={10} className="bg-muted/40 px-4 py-3">
-                        <div className="max-w-5xl">
-                          {abierto.col === "oc" ? (
+                        <div className={p.convenio && abierto.col === "factura" ? "" : "max-w-5xl"}>
+                          {p.convenio && abierto.col === "factura" ? (
+                            <DetalleConvenio
+                              oc={p.convenio.oc}
+                              lineaPactada={p.lineaPactada ?? 0}
+                              docs={p.convenio.docs}
+                              resumen={p.convenio.resumen}
+                              onComprobante={(titulo, consulta) => setVerComprobante({ titulo, consulta })}
+                            />
+                          ) : abierto.col === "oc" ? (
                             <>
                               <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
                                 OC vivas sin facturar ({p.ocs.length})

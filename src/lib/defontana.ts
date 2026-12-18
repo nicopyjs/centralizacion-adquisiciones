@@ -11,6 +11,7 @@
 
 import type { MonedaDeOC, MonedaOC } from "@/lib/monedas";
 import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
+import type { PartidaDoc } from "@/lib/movimientos-contables";
 
 export type Ambiente = "pruebas" | "produccion";
 
@@ -3049,7 +3050,47 @@ export async function listarOCProveedor(rut: string, nombresCentro: Map<string, 
 }
 
 /** Lo mismo que `LineaProveedor`, pero de una sola OC: la «línea pactada» es el monto de la OC. */
-export type ConvenioOC = LineaProveedor & { oc: number; estado: string; fecha: string; centro: string; lineaPactada: number };
+export type PagoCuota = {
+  /** Comprobante del pago (tipo y N°); vacíos si es un pago reciente que la planilla aún no trae. */
+  tipo: string;
+  numero: string;
+  fecha: string;
+  monto: number;
+  reciente?: boolean;
+};
+export type CuotaConvenio = { vence: string; deuda: number; abonos: number; saldo: number; pagos: PagoCuota[] };
+/** Una factura o nota de crédito de la OC, con sus cuotas y pagos. */
+export type DocConvenio = {
+  tipo: string;
+  numero: string;
+  esNC: boolean;
+  fecha: string;
+  /** Total con IVA; negativo en una nota de crédito. */
+  total: number;
+  cuotas: CuotaConvenio[];
+  /** Lo que se debe de este documento (negativo en una NC sin aplicar). */
+  saldo: number;
+  nota?: string;
+};
+export type ResumenConvenio = {
+  facturado: number;
+  notasCredito: number;
+  /** Facturado menos notas de crédito. */
+  neto: number;
+  pagado: number;
+  porPagar: number;
+  sinFacturar: number;
+};
+
+export type ConvenioOC = LineaProveedor & {
+  oc: number;
+  estado: string;
+  fecha: string;
+  centro: string;
+  lineaPactada: number;
+  docs: DocConvenio[];
+  resumen: ResumenConvenio;
+};
 
 /**
  * Convenios especiales: para cada OC elegida, lo que se debe por ella. Las facturas y sus
@@ -3061,7 +3102,9 @@ export async function conveniosDeProveedor(
   rut: string,
   numerosOC: number[],
   nombresCentro: Map<string, string> = new Map(),
-  base?: BaseContable
+  base?: BaseContable,
+  /** Lee de la planilla contable los cargos y pagos de esos documentos (la pasa la ruta: acá no se importa código de servidor). */
+  leerPartidas?: (numeros: Set<string>) => Promise<PartidaDoc[]>
 ): Promise<ConvenioOC[]> {
   const rn = (s: string) => s.replace(/[.\s]/g, "").replace(/^0+/, "").toLowerCase();
   const lineasP = lineasActualizadas(rut, base);
@@ -3085,7 +3128,10 @@ export async function conveniosDeProveedor(
   const porOC = await Promise.all(
     numerosOC.map(async (n) => {
       try {
-        const d = await llamar<{ documents?: DocDeOC[] }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${n}`);
+        const d = await llamar<{ documents?: DocDeOC[] }>(`/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${n}`).then((r) => ({
+          documents: r.documents ?? [],
+          completo: true,
+        }));
         const facturas = new Set<string>();
         const nc = new Set<string>();
         let facturado = 0;
@@ -3096,9 +3142,9 @@ export async function conveniosDeProveedor(
           const t = Math.abs(Number(x.total) || 0);
           facturado += esNC ? -t : t;
         }
-        return { n, facturas, nc, facturado, error: "" };
+        return { n, facturas, nc, facturado, docs: d.documents, error: "" };
       } catch (e) {
-        return { n, facturas: new Set<string>(), nc: new Set<string>(), facturado: 0, error: e instanceof Error ? e.message : "error de Defontana" };
+        return { n, facturas: new Set<string>(), nc: new Set<string>(), facturado: 0, docs: [] as DocDeOC[], error: e instanceof Error ? e.message : "error de Defontana" };
       }
     })
   );
@@ -3176,8 +3222,19 @@ export async function conveniosDeProveedor(
     );
   }
 
+  // Cargos y pagos de cada documento, de la planilla contable (comprobante por comprobante).
+  let partidas: PartidaDoc[] = [];
+  try {
+    const todos = new Set<string>();
+    for (const o of porOC) for (const x of o.docs) todos.add(String(x.documentNumber ?? "").replace(/\.0$/, ""));
+    for (const d of pendientes ?? []) todos.add(d.numero);
+    if (todos.size > 0 && leerPartidas) partidas = await leerPartidas(todos);
+  } catch (e) {
+    avisosComunes.push(`Pagos de las facturas: ${e instanceof Error ? e.message : "no se pudo leer la planilla contable"}`);
+  }
+
   const hoyOC = (estado: string) => ESTADOS_OC_VIVAS.includes(estado.trim().toLowerCase());
-  return porOC.map(({ n, facturas, nc, facturado, error }) => {
+  return porOC.map(({ n, facturas, nc, facturado, docs: docsOC, error }) => {
     const meta = lista.find((o) => o.numero === n);
     const total = meta?.total ?? 0;
     const r: ConvenioOC = {
@@ -3198,6 +3255,8 @@ export async function conveniosDeProveedor(
       documentos: [],
       condicionPago: meta?.condicionPago ?? "",
       avisos: [...avisosComunes],
+      docs: [],
+      resumen: { facturado: 0, notasCredito: 0, neto: 0, pagado: 0, porPagar: 0, sinFacturar: 0 },
     };
     if (!meta) r.avisos.push(`No encontré la OC ${n} entre las de este proveedor (últimos 2 años).`);
     if (error) r.avisos.push(`Facturas de la OC: ${error}`);
@@ -3240,10 +3299,95 @@ export async function conveniosDeProveedor(
       r.anticipos = r.anticiposDetalle.reduce((a, d) => a + d.monto, 0);
     }
 
+    // Todas las facturas y notas de crédito de la OC (pagadas o no), con sus cuotas y pagos.
+    // Notas de crédito sin enlazar a la OC que aún tienen saldo: se agregan por la OC que nombran.
+    const yaListados = new Set(docsOC.map((x) => `${esNotaCredito(x.documentType ?? "")}|${String(x.documentNumber ?? "").replace(/\.0$/, "")}`));
+    const ncSueltas: DocDeOC[] = (pendientes ?? [])
+      .filter((d) => /^NC/i.test(d.tipo) && ocDeNC.get(d.numero) === String(n) && !yaListados.has(`true|${d.numero}`))
+      .map((d) => ({ documentType: d.tipo, documentNumber: d.numero, total: Math.abs(d.monto), emissionDate: "" }));
+    r.docs = [...docsOC, ...ncSueltas]
+      .map((x) => armarDocConvenio(x, partidas, pendientes))
+      .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "") || a.numero.localeCompare(b.numero));
+    const facts = r.docs.filter((d) => !d.esNC);
+    const ncs = r.docs.filter((d) => d.esNC);
+    const sumaFact = facts.reduce((a, d) => a + d.total, 0);
+    const sumaNC = ncs.reduce((a, d) => a - d.total, 0);
+    r.resumen = {
+      facturado: sumaFact,
+      notasCredito: sumaNC,
+      neto: sumaFact - sumaNC,
+      pagado: facts.reduce((a, d) => a + d.cuotas.reduce((x, c) => x + c.abonos, 0), 0),
+      porPagar: facts.reduce((a, d) => a + d.saldo, 0) + ncs.reduce((a, d) => a + d.saldo, 0),
+      sinFacturar: 0,
+    };
+
     // Lo que de la OC aún no se factura (informativo).
     const pendienteFacturar = Math.max(0, total - facturado);
     r.ocsSinConsumir = hoyOC(r.estado) ? pendienteFacturar : 0;
+    r.resumen.sinFacturar = pendienteFacturar;
     if (r.ocsSinConsumir > 0) r.ocs = [{ numero: n, fecha: r.fecha, centro: r.centro, estado: r.estado, total, facturado, pendiente: r.ocsSinConsumir }];
     return r;
   });
+}
+
+const esNotaCredito = (tipo: string) => /^NC|nota de cr/i.test(tipo ?? "");
+
+/**
+ * Cuotas de un documento con lo cargado, lo pagado y el saldo de cada una. El cargo de cada cuota
+ * y los pagos salen de la planilla contable; el saldo vigente, de Defontana (si ya se pagó algo
+ * que la planilla todavía no trae, se descuenta de las cuotas más antiguas como «pago reciente»).
+ */
+function armarDocConvenio(x: DocDeOC, partidas: PartidaDoc[], pendientes: DocPendienteProveedor[] | null): DocConvenio {
+  const numero = String(x.documentNumber ?? "").replace(/\.0$/, "");
+  const esNC = esNotaCredito(x.documentType ?? "");
+  const lineas = partidas.filter((p) => p.numero === numero && esNotaCredito(p.tipo) === esNC);
+  const tipo = lineas[0]?.tipo || (x.documentType ?? "");
+  const totalAbs = Math.abs(Number(x.total) || 0);
+  const vivo = (pendientes ?? []).filter((d) => d.numero === numero && /^NC/i.test(d.tipo) === esNC);
+  const saldoVivo = vivo.reduce((a, d) => a + d.monto, 0);
+  const base: DocConvenio = { tipo, numero, esNC, fecha: (x.emissionDate ?? "").slice(0, 10), total: esNC ? -totalAbs : totalAbs, cuotas: [], saldo: pendientes ? saldoVivo : 0 };
+
+  const pagos = lineas
+    .filter((l) => (esNC ? l.haber : l.debe) > 0.5)
+    .map((l) => ({ vence: l.vence, p: { tipo: l.compTipo, numero: l.compNumero, fecha: l.fecha, monto: esNC ? l.haber : l.debe } as PagoCuota }))
+    .sort((a, b) => a.p.fecha.localeCompare(b.p.fecha));
+  const cuotas = new Map<string, CuotaConvenio>();
+  for (const l of lineas) {
+    const cargo = esNC ? l.debe : l.haber;
+    if (cargo <= 0.5) continue;
+    const c = cuotas.get(l.vence) ?? { vence: l.vence, deuda: 0, abonos: 0, saldo: 0, pagos: [] };
+    c.deuda += cargo;
+    cuotas.set(l.vence, c);
+  }
+  // Sin el cargo en la planilla (factura de un año anterior): se usan las cuotas vivas de Defontana.
+  if (cuotas.size === 0) {
+    for (const d of vivo) for (const c of d.cuotas ?? []) cuotas.set(c.vence, { vence: c.vence, deuda: Math.abs(c.deuda), abonos: Math.abs(c.abonos), saldo: 0, pagos: [] });
+  }
+  const lista = Array.from(cuotas.values()).sort((a, b) => a.vence.localeCompare(b.vence));
+  if (lista.length === 0) {
+    base.nota = "Sin detalle de cuotas en la planilla contable.";
+    return base;
+  }
+  // Aplica un monto a la cuota de ese vencimiento y, si sobra, a las siguientes con deuda.
+  const aplicar = (monto: number, pago: PagoCuota, vence?: string) => {
+    let resto = monto;
+    const orden = [...lista.filter((c) => c.vence === vence), ...lista.filter((c) => c.vence !== vence)];
+    for (const c of orden) {
+      const libre = c.deuda - c.abonos;
+      if (libre <= 0.5 || resto <= 0.5) continue;
+      const parte = Math.min(libre, resto);
+      c.abonos += parte;
+      c.pagos.push({ ...pago, monto: parte });
+      resto -= parte;
+    }
+  };
+  for (const c of lista) c.abonos = 0;
+  for (const { vence, p } of pagos) aplicar(p.monto, p, vence);
+  const saldoPlanilla = lista.reduce((a, c) => a + (c.deuda - c.abonos), 0);
+  const objetivo = esNC ? -saldoVivo : saldoVivo;
+  if (pendientes && objetivo < saldoPlanilla - 1) aplicar(saldoPlanilla - objetivo, { tipo: "", numero: "", fecha: "", monto: saldoPlanilla - objetivo, reciente: true });
+  else if (pendientes && objetivo > saldoPlanilla + 1) base.nota = "Defontana muestra un saldo mayor que la planilla contable: conviene revisar el documento.";
+  for (const c of lista) c.saldo = c.deuda - c.abonos;
+  base.cuotas = lista;
+  return base;
 }

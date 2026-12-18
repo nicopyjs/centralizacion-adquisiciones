@@ -69,3 +69,52 @@ export async function leerBaseContable(): Promise<BaseContable> {
 export async function olvidarBaseContable() {
   await db().del(CLAVE).catch(() => {});
 }
+
+/** Una línea de la cuenta de proveedores que cargó o pagó un documento de compra. */
+export type PartidaDoc = {
+  tipo: string;
+  numero: string;
+  debe: number;
+  haber: number;
+  /** Vencimiento de la cuota a la que se refiere. */
+  vence: string;
+  /** Comprobante donde está la línea (para abrirlo). */
+  compTipo: string;
+  compNumero: string;
+  fecha: string;
+};
+
+const rutPlano = (s: string) => s.replace(/[^0-9kK]/g, "").replace(/^0+/, "").toLowerCase();
+
+/**
+ * Líneas de la cuenta de proveedores (21107…) de un proveedor sobre ciertos documentos, leídas de
+ * la planilla: el cargo de cada cuota (haber, al registrar la factura) y cada pago (debe, en el
+ * comprobante de egreso, cheque o traspaso). Solo trae el año que cubre la planilla.
+ */
+export async function partidasDeDocumentos(rut: string, numeros: Set<string>): Promise<PartidaDoc[]> {
+  const id = process.env.MOVIMIENTOS_SHEET_ID || SHEET_POR_DEFECTO;
+  const [a, b, c] = await Promise.all([
+    readRange(id, `${HOJA}!B2:D`),
+    readRange(id, `${HOJA}!I2:M`),
+    readRange(id, `${HOJA}!U2:Y`),
+  ]);
+  const quiero = rutPlano(rut);
+  const out: PartidaDoc[] = [];
+  for (let i = 0; i < a.length; i++) {
+    const cuenta = a[i]?.[0] ?? "";
+    if (!cuenta.startsWith("21107") || cuenta === "2110703003") continue;
+    const numero = String(b[i]?.[3] ?? "").replace(/\.0$/, "");
+    if (!numeros.has(numero) || rutPlano(b[i]?.[0] ?? "") !== quiero) continue;
+    out.push({
+      tipo: b[i]?.[1] ?? "",
+      numero,
+      debe: num(a[i]?.[1]),
+      haber: num(a[i]?.[2]),
+      vence: dia(b[i]?.[4]),
+      compTipo: c[i]?.[1] ?? "",
+      compNumero: String(c[i]?.[0] ?? ""),
+      fecha: dia(c[i]?.[4]),
+    });
+  }
+  return out;
+}

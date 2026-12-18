@@ -4,13 +4,13 @@ import { db } from "@/lib/chat";
 import { getCentrosNegocio } from "@/lib/centros";
 import { type ConvenioOC, conveniosDeProveedor } from "@/lib/defontana";
 import { guardarConvenios, ocsDeConvenios } from "@/lib/convenios-especiales";
-import { leerBaseContable } from "@/lib/movimientos-contables";
+import { leerBaseContable, partidasDeDocumentos } from "@/lib/movimientos-contables";
 import { rutClave } from "@/lib/proveedores-maestro";
 
 export const maxDuration = 120;
 
 const FRESCO_MS = 15 * 60_000;
-const calc = (rut: string) => `convenios-calculo3:${rutClave(rut)}`;
+const calc = (rut: string) => `convenios-calculo4:${rutClave(rut)}`;
 type Guardado = { calculado: number; ocs: number[]; convenios: ConvenioOC[] };
 
 /** GET ?rut=[&refrescar=1] → convenios especiales del proveedor, calculados (se guardan 15 min). */
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     // sin catálogo
   }
   try {
-    const convenios = await conveniosDeProveedor(rut, ocs, nombres, base);
+    const convenios = await conveniosDeProveedor(rut, ocs, nombres, base, (numeros) => partidasDeDocumentos(rut, numeros));
     const calculado = Date.now();
     // Con partes fallidas no se guarda: se vuelve a calcular en la próxima consulta.
     if (convenios.every((c) => c.avisos.length === 0)) {
