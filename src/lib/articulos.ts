@@ -3,6 +3,7 @@ import {
   appendRows,
   articulosSheetId,
   asegurarFilas,
+  batchWriteRanges,
   getFirstSheetTitle,
   conCacheCorta,
   invalidarCacheCorta,
@@ -63,6 +64,28 @@ export async function agregarArticuloAlCatalogo(a: {
   fila[COL.unidad] = a.unidad;
   await appendRows(id, sheetTitle, [fila]);
   invalidarCacheCorta("articulos");
+}
+
+/** Corrige en la hoja del catálogo la fila de un artículo ya modificado en Defontana. */
+export async function actualizarArticuloEnCatalogo(a: {
+  codigo: string;
+  nombre: string;
+  categoriaId: number;
+  categoria: string;
+  unidad: string;
+}): Promise<boolean> {
+  const id = articulosSheetId();
+  const sheetTitle = await getFirstSheetTitle(id);
+  const col = await readRange(id, `${sheetTitle}!A2:A`);
+  const i = col.findIndex((f) => norm(f[0]) === a.codigo);
+  if (i < 0) return false; // lo trae la próxima actualización del catálogo
+  const fila = i + 2;
+  await batchWriteRanges(id, [
+    { range: `${sheetTitle}!B${fila}:D${fila}`, values: [[a.nombre, a.categoriaId, a.categoria]] },
+    { range: `${sheetTitle}!I${fila}`, values: [[a.unidad]] },
+  ]);
+  invalidarCacheCorta("articulos");
+  return true;
 }
 
 /** Lee la hoja de artículos y devuelve los artículos activos. */

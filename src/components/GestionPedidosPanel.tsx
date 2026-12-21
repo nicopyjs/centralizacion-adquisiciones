@@ -27,6 +27,7 @@ import DialogoComprobante from "@/components/DialogoComprobante";
 import HistorialConsultas from "@/components/HistorialConsultas";
 import type { EventoConsulta } from "@/lib/oc-consultas";
 import BotonCrearArticulo, { DialogoCrearArticulo } from "@/components/BotonCrearArticulo";
+import BotonEditarArticulo from "@/components/BotonEditarArticulo";
 import SolicitudesArticulo from "@/components/SolicitudesArticulo";
 
 type PedidoItem = {
@@ -1768,6 +1769,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
           </button>
           <SolicitudesArticulo />
           <BotonCrearArticulo />
+          <BotonEditarArticulo />
           <BotonActualizarArticulos />
           <button
             type="button"

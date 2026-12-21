@@ -2037,6 +2037,69 @@ export async function crearArticulo(input: {
 }
 
 /**
+ * Modifica nombre, unidad y/o categoría de un artículo existente (Sale/UpdateProduct; probado en
+ * `replapi` el 2026-12-21). OJO: UpdateProduct pisa todo lo que no se le manda. Sin reenviar
+ * `externalCode`/`internalCode`, Defontana los deja en null. Por eso se lee el artículo completo y
+ * se reenvía tal cual, cambiando solo lo pedido. El código del artículo NO cambia, aunque cambie
+ * la categoría. Verifica al final que nada más haya cambiado.
+ */
+export async function modificarArticulo(input: {
+  codigo: string;
+  nombre?: string;
+  unidad?: string;
+  categoriaId?: number;
+}): Promise<ProductoDefontana> {
+  const leer = async () => {
+    const r = await llamar<{
+      success: boolean;
+      message?: string | null;
+      productList?: (ProductoDefontana & { idImptoAd?: string | null })[] | null;
+    }>(`/api/Sale/GetProducts?status=1&itemsPerPage=20&pageNumber=1&code=${encodeURIComponent(input.codigo)}`);
+    if (!r.success) throw new Error(r.message || "No se pudo leer el artículo en Defontana.");
+    return (r.productList ?? []).find((p) => p.code === input.codigo);
+  };
+  const actual = await leer();
+  if (!actual) throw new Error(`El artículo ${input.codigo} no existe (o está inactivo) en Defontana.`);
+  const nuevo = {
+    nombre: input.nombre?.trim().toUpperCase() || actual.name || "",
+    unidad: input.unidad || actual.unit || "UN",
+    categoriaId: input.categoriaId ?? actual.categoryID ?? 0,
+  };
+  if (!nuevo.nombre || !nuevo.categoriaId) throw new Error("Faltan datos del artículo.");
+  const r = await llamar<{ success: boolean; message?: string | null; exceptionMessage?: string | null }>(
+    "/api/Sale/UpdateProduct",
+    {
+      method: "POST",
+      body: {
+        code: actual.code,
+        externalCode: actual.externalCode ?? null,
+        internalCode: actual.internalCode ?? null,
+        name: nuevo.nombre,
+        unit: nuevo.unidad,
+        price: actual.sellPrice ?? 0,
+        description: actual.detailedDescription ?? "",
+        categoryID: nuevo.categoriaId,
+        isService: actual.type === "S",
+        idImptoAd: (actual as { idImptoAd?: string | null }).idImptoAd ?? null,
+      },
+    }
+  );
+  if (!r.success) throw new Error(r.exceptionMessage || r.message || "Defontana rechazó el cambio.");
+  const despues = await leer();
+  if (
+    despues &&
+    ((despues.externalCode ?? null) !== (actual.externalCode ?? null) ||
+      (despues.internalCode ?? null) !== (actual.internalCode ?? null) ||
+      (despues.sellPrice ?? 0) !== (actual.sellPrice ?? 0))
+  ) {
+    throw new Error(
+      `Se cambió el artículo ${input.codigo}, pero Defontana modificó además otros datos (códigos o precio). Revísalo en el maestro de artículos.`
+    );
+  }
+  return despues ?? { ...actual, name: nuevo.nombre, unit: nuevo.unidad, categoryID: nuevo.categoriaId };
+}
+
+/**
  * PDF imprimible de la OC tal como lo genera Defontana
  * (PurchaseOrder/GetPurchaseOrderPDFDocumentBase64, el contenido llega en base64);
  * null si no se pudo obtener.
