@@ -98,7 +98,7 @@ export async function POST(request: Request) {
   const facturaNumero = facturaTexto === "" ? undefined : Number(facturaTexto);
   if (
     facturaNumero !== undefined &&
-    (!Number.isInteger(facturaNumero) || facturaNumero <= 0 || facturaNumero > 99_999_999)
+    (!Number.isInteger(facturaNumero) || facturaNumero <= 0 || facturaNumero > 2_147_483_647)
   ) {
     return NextResponse.json(
       { error: "El N° de factura debe ser un número entero." },
