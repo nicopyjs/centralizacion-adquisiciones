@@ -267,7 +267,7 @@ export async function POST(request: Request) {
   // Solo artículos que existen en el catálogo: los nuevos se piden crear primero.
   let existentes: Set<string>;
   try {
-    existentes = new Set((await getArticulos()).map((a) => a.codigo));
+    existentes = new Set((await getArticulos({ fresco: true })).map((a) => a.codigo));
   } catch {
     return NextResponse.json(
       { error: "No se pudo revisar el catálogo de artículos. Reintenta." },
@@ -336,7 +336,7 @@ export async function POST(request: Request) {
         );
       }
       for (const it of items) it.categoria = categoriaDe.get(it.codigo) ?? it.categoria;
-      nomina = await getSolicitantes();
+      nomina = await getSolicitantes({ fresco: true });
     } catch {
       return NextResponse.json(
         { error: "No se pudo verificar tu pedido. Inténtalo de nuevo en un momento." },

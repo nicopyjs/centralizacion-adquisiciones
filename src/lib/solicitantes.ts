@@ -1,5 +1,6 @@
 import {
   getSpreadsheetMeta,
+  conCacheCorta,
   readRange,
   solicitantesSheetId,
 } from "./google-sheets";
@@ -39,7 +40,12 @@ const VALORES_ACTIVO = new Set([
  *
  * Pestaña: la indicada en SOLICITANTES_SHEET_GID; si no, la primera.
  */
-export async function getSolicitantes(): Promise<string[]> {
+export async function getSolicitantes(opts: { fresco?: boolean } = {}): Promise<string[]> {
+  if (opts.fresco) return leerSolicitantes();
+  return conCacheCorta("solicitantes", 60_000, leerSolicitantes);
+}
+
+async function leerSolicitantes(): Promise<string[]> {
   const id = solicitantesSheetId();
   const meta = await getSpreadsheetMeta(id);
   const sheets = [...meta.sheets].sort(

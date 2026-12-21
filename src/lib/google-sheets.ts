@@ -89,8 +89,37 @@ export async function getSpreadsheetMeta(
   return (await res.json()) as SpreadsheetMeta;
 }
 
-/** Devuelve el título de la primera pestaña (por índice). */
+const cacheCorta = new Map<string, { vence: number; valor: unknown }>();
+
+/**
+ * Caché en memoria de corta vida, solo para lecturas de consulta (catálogos que se muestran en
+ * pantalla). No usar en lecturas que deciden una escritura (folios, códigos, filas a modificar).
+ * No guarda los errores. Cada instancia del servidor tiene la suya.
+ */
+export async function conCacheCorta<T>(
+  clave: string,
+  ttlMs: number,
+  leer: () => Promise<T>
+): Promise<T> {
+  const hit = cacheCorta.get(clave);
+  if (hit && hit.vence > Date.now()) return hit.valor as T;
+  const valor = await leer();
+  cacheCorta.set(clave, { vence: Date.now() + ttlMs, valor });
+  return valor;
+}
+
+export function invalidarCacheCorta(prefijo = ""): void {
+  for (const k of [...cacheCorta.keys()]) if (k.startsWith(prefijo)) cacheCorta.delete(k);
+}
+
+/** Devuelve el título de la primera pestaña (por índice). Se recuerda 10 min: cambia casi nunca. */
 export async function getFirstSheetTitle(spreadsheetId: string): Promise<string> {
+  return conCacheCorta(`titulo1|${spreadsheetId}`, 10 * 60_000, () =>
+    leerPrimerTitulo(spreadsheetId)
+  );
+}
+
+async function leerPrimerTitulo(spreadsheetId: string): Promise<string> {
   const meta = await getSpreadsheetMeta(spreadsheetId);
   const first = [...meta.sheets].sort(
     (a, b) => a.properties.index - b.properties.index

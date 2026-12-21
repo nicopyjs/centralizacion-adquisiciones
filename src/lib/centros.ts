@@ -1,4 +1,4 @@
-import { centrosSheetId, getFirstSheetTitle, readRange } from "./google-sheets";
+import { centrosSheetId, conCacheCorta, getFirstSheetTitle, readRange } from "./google-sheets";
 
 export type CentroNegocio = {
   codigo: string;
@@ -25,6 +25,10 @@ function norm(v: string | undefined): string {
  * pestaña (que ya incluye los TYP).
  */
 export async function getCentrosNegocio(): Promise<CentroNegocio[]> {
+  return conCacheCorta("centros", 60_000, leerCentros);
+}
+
+async function leerCentros(): Promise<CentroNegocio[]> {
   const id = centrosSheetId();
   const sheetTitle = await getFirstSheetTitle(id);
   const rows = await readRange(id, `${sheetTitle}!A2:F`);

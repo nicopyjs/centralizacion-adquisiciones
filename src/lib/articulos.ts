@@ -4,6 +4,8 @@ import {
   articulosSheetId,
   asegurarFilas,
   getFirstSheetTitle,
+  conCacheCorta,
+  invalidarCacheCorta,
   readRange,
   writeRange,
 } from "./google-sheets";
@@ -60,10 +62,17 @@ export async function agregarArticuloAlCatalogo(a: {
   fila[COL.activo] = "S";
   fila[COL.unidad] = a.unidad;
   await appendRows(id, sheetTitle, [fila]);
+  invalidarCacheCorta("articulos");
 }
 
 /** Lee la hoja de artículos y devuelve los artículos activos. */
-export async function getArticulos(): Promise<Articulo[]> {
+export async function getArticulos(opts: { fresco?: boolean } = {}): Promise<Articulo[]> {
+  // Para mostrar el catálogo basta una lectura de hasta 60 s; para decidir (código nuevo, ¿existe?) se pide `fresco`.
+  if (opts.fresco) return leerArticulos();
+  return conCacheCorta("articulos", 60_000, leerArticulos);
+}
+
+async function leerArticulos(): Promise<Articulo[]> {
   const id = articulosSheetId();
   const sheetTitle = await getFirstSheetTitle(id);
   const rows = await readRange(id, `${sheetTitle}!A2:O`);

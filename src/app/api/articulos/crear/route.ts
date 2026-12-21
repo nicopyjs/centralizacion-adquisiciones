@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   if (!(await haySesion())) return error("No autorizado.", 401);
   const categoriaId = Number(new URL(request.url).searchParams.get("categoriaId"));
   try {
-    const usados = new Set((await getArticulos()).map((a) => a.codigo));
+    const usados = new Set((await getArticulos({ fresco: true })).map((a) => a.codigo));
     return NextResponse.json({ codigo: codigoProbable(categoriaId, usados) });
   } catch (err) {
     return error(err instanceof Error ? err.message : "Error desconocido", 502);
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     const [categorias, unidades, catalogo] = await Promise.all([
       categoriasArticulo(),
       unidadesArticulo(),
-      getArticulos(),
+      getArticulos({ fresco: true }),
     ]);
     const categoria = categorias.find((c) => c.id === categoriaId);
     if (!categoria || !categoriaCreable(categoriaId)) {
