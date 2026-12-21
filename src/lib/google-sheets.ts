@@ -100,22 +100,48 @@ export async function getFirstSheetTitle(spreadsheetId: string): Promise<string>
 }
 
 /** Lee un rango en formato A1 y devuelve la matriz de valores. */
-export async function readRange(
+// Google limita las lecturas a 60/min por usuario (aquí: la cuenta de servicio, compartida por
+// todos los usuarios de la app). Lecturas idénticas simultáneas comparten una sola llamada
+// (sin caché con duración: así nunca se lee un dato viejo), y ante un 429 se reintenta.
+const lecturasEnCurso = new Map<string, Promise<string[][]>>();
+const ESPERAS_429_MS = [1500, 4000, 9000];
+
+export function readRange(
   spreadsheetId: string,
   rangeA1: string
 ): Promise<string[][]> {
-  const headers = await authHeaders();
-  const res = await fetch(
-    `${API}/${spreadsheetId}/values/${encodeURIComponent(rangeA1)}`,
-    { headers, cache: "no-store" }
+  const clave = `${spreadsheetId}|${rangeA1}`;
+  const enCurso = lecturasEnCurso.get(clave);
+  if (enCurso) return enCurso.then((filas) => filas.map((f) => [...f]));
+  const p = leerRangoConReintentos(spreadsheetId, rangeA1).finally(() =>
+    lecturasEnCurso.delete(clave)
   );
-  if (!res.ok) {
-    throw new Error(
-      `Error al leer el rango "${rangeA1}" (${res.status}): ${await res.text()}`
+  lecturasEnCurso.set(clave, p);
+  return p;
+}
+
+async function leerRangoConReintentos(
+  spreadsheetId: string,
+  rangeA1: string
+): Promise<string[][]> {
+  for (let intento = 0; ; intento++) {
+    const headers = await authHeaders();
+    const res = await fetch(
+      `${API}/${spreadsheetId}/values/${encodeURIComponent(rangeA1)}`,
+      { headers, cache: "no-store" }
     );
+    if (res.status === 429 && intento < ESPERAS_429_MS.length) {
+      await new Promise((r) => setTimeout(r, ESPERAS_429_MS[intento]));
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(
+        `Error al leer el rango "${rangeA1}" (${res.status}): ${await res.text()}`
+      );
+    }
+    const data = (await res.json()) as { values?: string[][] };
+    return data.values ?? [];
   }
-  const data = (await res.json()) as { values?: string[][] };
-  return data.values ?? [];
 }
 
 /** Sobrescribe un rango (formato A1) con los valores dados. */
