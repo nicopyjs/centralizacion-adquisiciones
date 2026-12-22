@@ -1800,7 +1800,7 @@ export type CrearOCInput = {
   /** Vacío = pesos. Con otra moneda, `tipoCambio` son los pesos por unidad. */
   moneda?: MonedaOC;
   tipoCambio?: number;
-  /** `precio` es el neto unitario en la moneda de la OC (Defontana convierte a pesos). */
+  /** `precio` es el neto unitario en la moneda de la OC; al enviarlo se convierte a pesos con `tipoCambio`. */
   lineas: { codigo: string; cantidad: number; precio: number; comentario?: string }[];
 };
 
@@ -1826,7 +1826,10 @@ export async function crearOC(
     isService: false,
     productID: l.codigo,
     quantity: l.cantidad,
-    price: l.precio,
+    // `price` va SIEMPRE en pesos (verificado en replapi el 2026-12-22): el PDF y el ERP lo dividen
+    // por el tipo de cambio para mostrarlo en dólares/UF. Mandar el precio en la moneda de la OC
+    // lo dejaba en US$0,07 en el PDF. `total` sí va en la moneda de la OC.
+    price: moneda === "PESO" ? l.precio : Math.round(l.precio * (input.tipoCambio ?? 1) * 100) / 100,
     total: redondear(l.cantidad * l.precio),
     discount: 0,
     comment: l.comentario ?? "",
