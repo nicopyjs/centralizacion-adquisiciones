@@ -109,6 +109,11 @@ async function leerRefreshToken(email: string): Promise<string | null> {
   }
 }
 
+/** ¿Esta cuenta dejó conectado su Gmail (hay con qué enviar desde ella)? */
+export async function tieneConexionGoogle(email: string): Promise<boolean> {
+  return (await leerRefreshToken(email)) !== null;
+}
+
 /** ¿Los permisos concedidos incluyen el envío de correo? */
 export function concedioEnvio(scope: string | undefined | null): boolean {
   return (scope ?? "").split(/\s+/).includes(SCOPE_ENVIAR);

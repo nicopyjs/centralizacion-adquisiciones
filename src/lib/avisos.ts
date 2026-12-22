@@ -40,6 +40,8 @@ export type DetalleAviso = {
   correo?: boolean;
   /** Además de quien hizo el pedido, va a Adquisiciones (p. ej. al aprobarse la OC). */
   conAdquisiciones?: boolean;
+  /** Otros destinatarios (p. ej. quien creó la OC, que no recibe lo que él mismo envía). */
+  ademas?: string[];
   /** Cuenta desde la que sale el correo; por defecto, la de la sesión (para procesos sin sesión, como el cron). */
   enviarDesde?: string;
 };
@@ -113,6 +115,7 @@ async function avisarPorCorreo(
   const para = sinYo([
     ...new Set([
       original.remitente,
+      ...(detalle.ademas ?? []),
       ...(detalle.conAdquisiciones ? [DESTINATARIO_ADQUISICIONES] : []),
     ]),
   ]);

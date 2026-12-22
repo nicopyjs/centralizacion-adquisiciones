@@ -1,5 +1,7 @@
 import { avisarAlSolicitante } from "@/lib/avisos";
 import { db } from "@/lib/chat";
+import { tieneConexionGoogle } from "@/lib/google-oauth";
+import { notificar } from "@/lib/notificaciones";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
 import { detalleOC, ocsIngresadas } from "@/lib/defontana";
 
@@ -39,7 +41,13 @@ export async function registrarOCPendiente(p: Omit<OCPendiente, "ts">): Promise<
  * y la saca de la vigilancia. El aviso lleva una clave anti-duplicado: si la
  * aprobación se hizo desde la app y el cron pasa después, el correo sale una sola vez.
  */
-export async function cerrarOCAprobada(p: OCPendiente): Promise<void> {
+export async function cerrarOCAprobada(p: OCPendiente, aprobadoPor?: string): Promise<void> {
+  // Quien envía no recibe su propio correo (queda en Enviados). Si la aprobó otra
+  // persona con Gmail conectado, el aviso sale desde ella y quien creó la OC va de
+  // destinatario. Sin aprobador conocido (cron) o sin Gmail, sale desde el creador.
+  const creador = p.enviadoPor;
+  const desdeAprobador =
+    aprobadoPor && aprobadoPor !== creador && (await tieneConexionGoogle(aprobadoPor).catch(() => false));
   await avisarAlSolicitante(
     p.folio,
     p.area,
@@ -51,9 +59,22 @@ export async function cerrarOCAprobada(p: OCPendiente): Promise<void> {
       pdfOC: p.numero,
       correo: true,
       conAdquisiciones: true,
-      enviarDesde: p.enviadoPor,
+      enviarDesde: desdeAprobador ? aprobadoPor : creador,
+      ademas: desdeAprobador ? [creador] : [],
     }
   );
+  // Aviso dentro de la app para quien creó la OC (una sola vez por OC).
+  if (creador && creador !== aprobadoPor) {
+    const nuevo = await db()
+      .set(`aviso:notif-oc:${p.numero}`, "1", { nx: true, ex: 7 * 24 * 3600 })
+      .catch(() => "OK");
+    if (nuevo) {
+      await notificar(creador, {
+        texto: `Se aprobó la OC ${p.numero}${p.proveedor ? ` (${p.proveedor})` : ""} del pedido ${p.folio}.`,
+        href: `/gestion-pedidos?pedido=${encodeURIComponent(p.folio)}`,
+      });
+    }
+  }
   await db().del(kOC(p.numero));
   await db().srem(INDICE, String(p.numero));
 }

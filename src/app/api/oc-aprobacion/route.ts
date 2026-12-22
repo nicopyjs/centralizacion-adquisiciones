@@ -113,7 +113,7 @@ export async function POST(request: Request) {
             ts: Date.now(),
           }
         : null);
-    if (aviso) await cerrarOCAprobada(aviso).catch((err) =>
+    if (aviso) await cerrarOCAprobada(aviso, email ?? undefined).catch((err) =>
       console.error("Aviso de aprobación falló:", err instanceof Error ? err.message : err)
     );
     return NextResponse.json({ ok: true });

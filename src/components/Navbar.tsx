@@ -52,6 +52,32 @@ export default function Navbar() {
       cancelado = true;
     };
   }, [pathname]);
+  // Campanita: avisos personales (p. ej. «se aprobó tu OC»).
+  type Aviso = { id: string; texto: string; ts: number; href?: string; leida: boolean };
+  const [avisos, setAvisos] = useState<Aviso[]>([]);
+  const [campanaAbierta, setCampanaAbierta] = useState(false);
+  useEffect(() => {
+    if (anonimo) return;
+    let cancelado = false;
+    fetch("/api/notificaciones", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelado) setAvisos(d?.notificaciones ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [pathname, anonimo]);
+  const sinLeer = avisos.filter((a) => !a.leida).length;
+  const alternarCampana = () => {
+    const abrir = !campanaAbierta;
+    setCampanaAbierta(abrir);
+    if (!abrir && sinLeer > 0) {
+      setAvisos((l) => l.map((a) => ({ ...a, leida: true })));
+      fetch("/api/notificaciones", { method: "POST" }).catch(() => {});
+    }
+  };
   const TABS = anonimo
     ? [TABS_BASE[1]]
     : [
@@ -125,6 +151,52 @@ export default function Navbar() {
               );
             })}
           </nav>
+        )}
+
+        {!pathname.startsWith("/acceso") && !anonimo && avisos.length > 0 && (
+          <div className="relative ml-auto hidden shrink-0 sm:block">
+            <button
+              type="button"
+              onClick={alternarCampana}
+              aria-label="Avisos"
+              aria-expanded={campanaAbierta}
+              className="relative rounded-md p-2 text-muted-foreground hover:text-primary"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+              {sinLeer > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 rounded-full bg-warning px-1.5 text-[11px] font-bold text-accent-foreground">
+                  {sinLeer}
+                </span>
+              )}
+            </button>
+            {campanaAbierta && (
+              <div className="absolute right-0 top-full z-50 mt-1 w-80 rounded-lg border border-border bg-card p-1 shadow-lg">
+                {avisos.slice(0, 10).map((a) => {
+                  const contenido = (
+                    <>
+                      <span className="block text-sm text-foreground">{a.texto}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {new Date(a.ts).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" })}
+                      </span>
+                    </>
+                  );
+                  const clase = `block rounded-md px-3 py-2 hover:bg-muted ${a.leida ? "" : "bg-warning/10"}`;
+                  return a.href ? (
+                    <Link key={a.id} href={a.href} onClick={alternarCampana} className={clase}>
+                      {contenido}
+                    </Link>
+                  ) : (
+                    <div key={a.id} className={clase}>
+                      {contenido}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </header>
