@@ -129,6 +129,30 @@ export default function AprobacionOCPanel() {
     }
   }
 
+  // Anular también va en dos pasos: «Anular» y luego «Confirmar».
+  const [anularConfirmando, setAnularConfirmando] = useState<number | null>(null);
+  const [anulando, setAnulando] = useState<number | null>(null);
+
+  async function anular(numero: number) {
+    setAnulando(numero);
+    setError(null);
+    try {
+      const r = await fetch("/api/oc-aprobacion/anular", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ numero }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "No se pudo anular.");
+      setOcs((prev) => (prev ?? []).filter((o) => o.numero !== numero));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo anular.");
+    } finally {
+      setAnulando(null);
+      setAnularConfirmando(null);
+    }
+  }
+
   const cargar = useCallback(async () => {
     setCargando(true);
     setError(null);
@@ -331,7 +355,40 @@ export default function AprobacionOCPanel() {
               </div>
             </div>
           )}
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            {puedeAprobar && (
+              <div className="mr-auto flex items-center gap-2">
+                {anularConfirmando === oc.numero ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={anulando !== null}
+                      onClick={() => setAnularConfirmando(null)}
+                      className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={anulando !== null}
+                      onClick={() => anular(oc.numero)}
+                      className="inline-flex h-9 items-center rounded-lg bg-red-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-red-700 disabled:opacity-60"
+                    >
+                      {anulando === oc.numero ? "Anulando…" : `Confirmar: anular OC ${oc.numero}`}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={anulando !== null || aprobando !== null}
+                    onClick={() => setAnularConfirmando(oc.numero)}
+                    className="inline-flex h-9 items-center rounded-lg border border-red-600 bg-card px-4 text-sm font-bold text-red-600 hover:bg-red-600 hover:text-white disabled:opacity-60"
+                  >
+                    Anular
+                  </button>
+                )}
+              </div>
+            )}
             <a
               href={`/api/oc-aprobacion/pdf?numero=${oc.numero}`}
               target="_blank"

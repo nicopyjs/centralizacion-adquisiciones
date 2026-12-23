@@ -1911,6 +1911,17 @@ export async function aprobarOC(numero: number): Promise<void> {
   if (!r.success) throw new Error(r.exceptionMessage || r.message || "Defontana no aprobó la OC.");
 }
 
+/**
+ * Anula una OC (PurchaseOrder/UpdateState con Status = 6 «ANULADO», del Swagger;
+ * el 7 es «REVERTIR OC»). Lanza si Defontana responde success:false.
+ */
+export async function anularOC(numero: number): Promise<void> {
+  const r = await llamar<{ success: boolean; message?: string | null; exceptionMessage?: string | null }>(
+    `/api/PurchaseOrder/UpdateState?Number=${numero}&Status=6`
+  );
+  if (!r.success) throw new Error(r.exceptionMessage || r.message || "Defontana no anuló la OC.");
+}
+
 /** Código con el que la planilla de pedidos guarda un artículo que no está en el catálogo. */
 export const CODIGO_ARTICULO_MANUAL = "MANUAL";
 

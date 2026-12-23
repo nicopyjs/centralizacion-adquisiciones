@@ -79,6 +79,12 @@ export async function cerrarOCAprobada(p: OCPendiente, aprobadoPor?: string): Pr
   await db().srem(INDICE, String(p.numero));
 }
 
+/** Saca una OC de la vigilancia (p. ej. porque se anuló). */
+export async function descartarOCPendiente(numero: number): Promise<void> {
+  await db().del(kOC(numero));
+  await db().srem(INDICE, String(numero));
+}
+
 /** Revisa las OC pendientes; devuelve cuántas revisó y a cuántas les avisó. */
 export async function revisarOCPendientes(): Promise<{ revisadas: number; aprobadas: number }> {
   const numeros = (await db().smembers(INDICE)) as (string | number)[];
