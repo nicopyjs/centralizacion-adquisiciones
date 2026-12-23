@@ -13,6 +13,7 @@ import {
   articulosSheetId,
   batchWriteRanges,
   getSpreadsheetMeta,
+  conCacheCorta,
   readRange,
 } from "@/lib/google-sheets";
 import { getGoogleEmail } from "@/lib/google-oauth";
@@ -73,8 +74,11 @@ async function permisos() {
 
 async function leerPendientes(areas: Set<string>): Promise<PedidoPorAprobar[]> {
   const sheetId = articulosSheetId();
-  const meta = await getSpreadsheetMeta(sheetId);
-  if (!meta.sheets.some((s) => s.properties.title === PEDIDOS_SHEET)) return [];
+  // La pestaña Pedidos casi nunca cambia: se recuerda 10 min (ahorra una lectura por llamada).
+  const hayPedidos = await conCacheCorta(`pedidos-existe|${sheetId}`, 10 * 60_000, async () =>
+    (await getSpreadsheetMeta(sheetId)).sheets.some((s) => s.properties.title === PEDIDOS_SHEET)
+  );
+  if (!hayPedidos) return [];
   const rows = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:Z`);
   const porPedido = new Map<string, PedidoPorAprobar>();
   rows.forEach((row, i) => {
@@ -120,12 +124,17 @@ export async function GET(request: Request) {
   const perm = await permisos();
   if (!perm) return error("No autorizado.", 401);
   try {
-    const pedidos = await leerPendientes(perm.enVista);
+    // Solo el conteo de la insignia del navbar: se pide en cada pantalla de cada supervisor y
+    // leía la planilla entera cada vez (cuota de Sheets: 60 lecturas/min para toda la app).
+    // Se recuerda 45 s por área; la lista de verdad (sin «contar») sigue leyéndose en vivo.
     if (new URL(request.url).searchParams.get("contar")) {
-      return NextResponse.json({
-        pendientes: pedidos.filter((p) => p.estado === "pendiente").length,
-      });
+      const clave = `aprob-contar|${[...perm.enVista].sort().join(",")}`;
+      const pendientes = await conCacheCorta(clave, 45_000, async () =>
+        (await leerPendientes(perm.enVista)).filter((p) => p.estado === "pendiente").length
+      );
+      return NextResponse.json({ pendientes });
     }
+    const pedidos = await leerPendientes(perm.enVista);
     return NextResponse.json({ pedidos });
   } catch (err) {
     return error(err instanceof Error ? err.message : "Error desconocido", 500);
