@@ -988,9 +988,8 @@ export default function EnviarPedidoForm({
   const areaConPresupuesto = areaActual.prefijo === "SST" || areaActual.prefijo === "TYP";
   const centroGeneral = esCentroGeneral(centroSel);
   const presupuestoObligatorio = areaConPresupuesto && !centroGeneral;
-  // Sin cuenta Google (maestros) no se pueden adjuntar archivos: ahí solo se pide el número.
-  const pdfObligatorio = presupuestoObligatorio && Boolean(googleEmail);
-  const tienePdf = adjuntos.some((f) => /\.pdf$/i.test(f.name));
+  // El PDF del presupuesto es opcional: se sugiere adjuntarlo pero no se exige.
+  const sugierePdf = presupuestoObligatorio && Boolean(googleEmail);
 
   function cambiarArea(email: string) {
     setAreaDestino(email);
@@ -1186,13 +1185,11 @@ export default function EnviarPedidoForm({
             ? "Selecciona el Clasificador 2."
             : presupuestoObligatorio && !presupuesto.trim()
               ? "Ingresa el N° de presupuesto."
-              : pdfObligatorio && !tienePdf
-                ? "Adjunta el presupuesto en PDF."
-                : lineasCompletas.length === 0
-                  ? "Agrega al menos un artículo con cantidad."
-                  : fechaEntrega && fechaEntrega < minEntrega
-                    ? `La fecha de entrega debe ser desde el ${formatFecha(minEntrega)} (10 días hábiles). Marca «Pedido urgente» para elegir una anterior.`
-                    : null;
+              : lineasCompletas.length === 0
+                ? "Agrega al menos un artículo con cantidad."
+                : fechaEntrega && fechaEntrega < minEntrega
+                  ? `La fecha de entrega debe ser desde el ${formatFecha(minEntrega)} (10 días hábiles). Marca «Pedido urgente» para elegir una anterior.`
+                  : null;
 
   const puedeEnviar = !faltante;
   const fechaInvalida = Boolean(fechaEntrega && fechaEntrega < minEntrega);
@@ -1217,11 +1214,9 @@ export default function EnviarPedidoForm({
             ? "clasificador2"
             : presupuestoObligatorio && !presupuesto.trim()
               ? "presupuesto"
-              : pdfObligatorio && !tienePdf
-                ? "adjuntar-presupuesto"
-                : lineasCompletas.length === 0
-                  ? "seccion-articulos"
-                  : "fechaEntrega";
+              : lineasCompletas.length === 0
+                ? "seccion-articulos"
+                : "fechaEntrega";
     const el = document.getElementById(idPrimero);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
     if (idPrimero !== "seccion-articulos") el?.focus({ preventScroll: true });
@@ -1235,7 +1230,6 @@ export default function EnviarPedidoForm({
     ...(presupuestoObligatorio
       ? [{ label: "N° de presupuesto", ok: presupuesto.trim().length > 0 }]
       : []),
-    ...(pdfObligatorio ? [{ label: "Presupuesto en PDF adjunto", ok: tienePdf }] : []),
     { label: "Al menos un artículo con cantidad", ok: lineasCompletas.length > 0 },
   ];
 
@@ -2210,15 +2204,10 @@ export default function EnviarPedidoForm({
           <div className="mt-4">
             <span id="adjuntar-presupuesto" className={labelClass}>
               Archivos adjuntos
-              {pdfObligatorio && <span className="text-destructive"> *</span>}
             </span>
-            {pdfObligatorio && (
-              <p
-                className={`mb-2 text-xs font-medium ${
-                  errores && !tienePdf ? "text-destructive" : "text-warning"
-                }`}
-              >
-                Adjunta el presupuesto en PDF (obligatorio para este centro). Se envía con el correo.
+            {sugierePdf && (
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                Puedes adjuntar el presupuesto en PDF (opcional). Se envía con el correo.
               </p>
             )}
             {googleEmail ? (
