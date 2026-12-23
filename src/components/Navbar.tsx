@@ -52,6 +52,25 @@ export default function Navbar() {
       cancelado = true;
     };
   }, [pathname]);
+  // OC esperando aprobación (solo para quienes pueden verlas): insignia en «Aprobación».
+  const [ocPorAprobar, setOcPorAprobar] = useState(0);
+  useEffect(() => {
+    if (!aprobadorOC) return;
+    let cancelado = false;
+    const cargar = () =>
+      fetch("/api/oc-aprobacion?contar=1", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((c) => {
+          if (!cancelado && c) setOcPorAprobar(c.pendientes ?? 0);
+        })
+        .catch(() => {});
+    cargar();
+    const t = setInterval(cargar, 120_000);
+    return () => {
+      cancelado = true;
+      clearInterval(t);
+    };
+  }, [aprobadorOC, pathname]);
   // Campanita: avisos personales (p. ej. «se aprobó tu OC»).
   type Aviso = { id: string; texto: string; ts: number; href?: string; leida: boolean };
   const [avisos, setAvisos] = useState<Aviso[]>([]);
@@ -139,6 +158,14 @@ export default function Navbar() {
                   }`}
                 >
                   {tab.label}
+                  {tab.href === TAB_APROBACION_OC.href && ocPorAprobar > 0 && (
+                    <span
+                      className="ml-1.5 rounded-full bg-warning px-1.5 py-0.5 text-[11px] font-bold text-accent-foreground"
+                      title="OC por aprobar"
+                    >
+                      {ocPorAprobar}
+                    </span>
+                  )}
                   {tab.href === TAB_MIS_PEDIDOS.href && porAprobar > 0 && (
                     <span
                       className="ml-1.5 rounded-full bg-warning px-1.5 py-0.5 text-[11px] font-bold text-accent-foreground"

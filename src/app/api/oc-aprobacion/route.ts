@@ -3,16 +3,20 @@ import { areasAprobador, puedeAprobar, puedeResponder } from "@/lib/aprobadores-
 import { aprobarOC, detalleOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
 import { leerConsultas, leerHistorial } from "@/lib/oc-consultas";
-import { cerrarOCAprobada, listarOCPendientes, ocsPorAprobar } from "@/lib/oc-aprobacion";
+import { cerrarOCAprobada, contarOCPorAprobar, listarOCPendientes, ocsPorAprobar } from "@/lib/oc-aprobacion";
 
 export const dynamic = "force-dynamic";
 
 /** OC «Ingresado» de Defontana de las áreas que ve la cuenta. */
-export async function GET() {
+export async function GET(request: Request) {
   const email = await getGoogleEmail();
   const areas = await areasAprobador(email);
   if (areas.length === 0) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   try {
+    // Solo el conteo, para la insignia del navbar.
+    if (new URL(request.url).searchParams.get("contar")) {
+      return NextResponse.json({ pendientes: await contarOCPorAprobar(areas) });
+    }
     const pendientes = await ocsPorAprobar(areas);
     const ocs = (
       await Promise.all(

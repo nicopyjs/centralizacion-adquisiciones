@@ -130,6 +130,26 @@ export function areaDeCentro(centro: string): string {
   }
 }
 
+const cacheConteo = new Map<string, { n: number; hasta: number }>();
+
+/**
+ * Cuántas OC esperan aprobación en esas áreas (para la insignia del navbar). Más
+ * liviano que `ocsPorAprobar`: no lee la planilla, y cachea 60 s porque el navbar
+ * lo pide en cada pantalla.
+ */
+export async function contarOCPorAprobar(areas: string[]): Promise<number> {
+  const clave = [...areas].sort().join("|");
+  const hit = cacheConteo.get(clave);
+  if (hit && hit.hasta > Date.now()) return hit.n;
+  const [ingresadas, registro] = await Promise.all([ocsIngresadas(90), listarOCPendientes()]);
+  const reg = new Map(registro.map((p) => [p.numero, p]));
+  const n = ingresadas.filter((o) =>
+    areas.includes((reg.get(o.numero)?.area || areaDeCentro(o.centro)).trim().toLowerCase())
+  ).length;
+  cacheConteo.set(clave, { n, hasta: Date.now() + 60_000 });
+  return n;
+}
+
 export type OCPorAprobar = {
   numero: number;
   area: string;
