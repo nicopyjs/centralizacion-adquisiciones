@@ -57,11 +57,22 @@ const HEADERS = [
   "Motivo estado",
   "Motivo anulación artículo",
   "OC asociada",
+  "N° presupuesto",
 ];
-// Última columna de encabezados (27 columnas -> A..AA).
-const HEADERS_RANGE = `${PEDIDOS_SHEET}!A1:AA1`;
+// Última columna de encabezados (28 columnas -> A..AB).
+const HEADERS_RANGE = `${PEDIDOS_SHEET}!A1:AB1`;
 // Rango de datos (sin encabezado).
-const DATA_RANGE = `${PEDIDOS_SHEET}!A2:AA`;
+const DATA_RANGE = `${PEDIDOS_SHEET}!A2:AB`;
+
+/**
+ * Servicio Técnico y Transición y Postventa trabajan con presupuestos: el pedido
+ * lleva su número, salvo en el centro «General» del área (SSTGNR… / TYPGNR…),
+ * donde es opcional.
+ */
+function pidePresupuesto(centroCodigo: string): boolean {
+  const c = centroCodigo.toUpperCase();
+  return (c.startsWith("SST") || c.startsWith("TYP")) && !/^(SST|TYP)GNR/.test(c);
+}
 
 // Prefijos de centro de negocio -> prefijo del folio del pedido (igual al
 // prefijo de área usado en EnviarPedidoForm: RCT, SST, INT).
@@ -133,6 +144,7 @@ type PedidoInput = {
   despacho?: unknown;
   comentario?: unknown;
   urgente?: unknown;
+  presupuesto?: unknown;
   items?: unknown;
 };
 
@@ -186,6 +198,7 @@ export async function POST(request: Request) {
   const clasificador2 = str(body.clasificador2);
   let despacho = str(body.despacho);
   const comentario = str(body.comentario);
+  const presupuesto = str(body.presupuesto).replace(/\s+/g, " ").slice(0, 60);
   const esUrgente = body.urgente === true;
   // En la planilla: "Sí" si es urgente, vacío si no.
   const urgente = esUrgente ? "Sí" : "";
@@ -211,6 +224,13 @@ export async function POST(request: Request) {
   if (!clasificador1 || !clasificador2) {
     return NextResponse.json(
       { error: "Clasificador 1 y Clasificador 2 son obligatorios." },
+      { status: 400 }
+    );
+  }
+
+  if (pidePresupuesto(centroCodigo) && !presupuesto) {
+    return NextResponse.json(
+      { error: "Ingresa el N° de presupuesto (Servicio Técnico y Transición y Postventa)." },
       { status: 400 }
     );
   }
@@ -386,6 +406,8 @@ export async function POST(request: Request) {
       pendiente ? PENDIENTE_APROBACION : "", // Estado pedido (Cerrado / Anulado / pendiente de aprobación)
       "", // Motivo estado
       "", // Motivo anulación artículo (vacío = artículo vigente)
+      "", // OC asociada
+      presupuesto, // N° presupuesto
     ]);
 
     await appendRows(sheetId, PEDIDOS_SHEET, rows);
@@ -453,6 +475,8 @@ export type PedidoResumen = {
   /** Cierre/anulación decidido por Adquisiciones; vacío = estado según lo recibido. */
   estadoManual: EstadoManual;
   motivoEstado: string;
+  /** N° del presupuesto que respalda el pedido (Servicio Técnico y TYP). */
+  presupuesto: string;
   /** Etiquetas que el área le puso para organizarse (pestaña Etiquetas). */
   etiquetas: string[];
   /** Pedido reciente cuyo correo de solicitud no quedó registrado (no salió). */
@@ -528,6 +552,7 @@ export async function GET() {
             { cerrado: "cerrado", anulado: "anulado" } as Record<string, EstadoManual>
           )[str(row[23]).toLowerCase()] ?? "",
           motivoEstado: str(row[24]),
+          presupuesto: str(row[27]),
           etiquetas: etiquetasPorPedido.get(pedidoId) ?? [],
           items: [],
         };

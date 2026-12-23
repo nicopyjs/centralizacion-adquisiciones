@@ -130,6 +130,8 @@ type PedidoResumen = {
   /** Cierre/anulación decidido por Adquisiciones; vacío = según lo recibido. */
   estadoManual: "" | "cerrado" | "anulado";
   motivoEstado: string;
+  /** N° del presupuesto que respalda el pedido (Servicio Técnico / TYP). */
+  presupuesto?: string;
   /** El correo de solicitud no salió: se ofrece enviarlo. */
   sinCorreo?: boolean;
   items: PedidoItem[];
@@ -6681,6 +6683,7 @@ function Detalle({
     },
     { label: "Clasificador 1", valor: pedido.clasificador1 || "—" },
     { label: "Clasificador 2", valor: pedido.clasificador2 || "—" },
+    ...(pedido.presupuesto ? [{ label: "N° presupuesto", valor: pedido.presupuesto }] : []),
   ];
 
   return (

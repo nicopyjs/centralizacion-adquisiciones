@@ -104,6 +104,8 @@ type DatosBorrador = {
   urgente: boolean;
   /** Texto que se agrega al asunto del correo. */
   asuntoExtra?: string;
+  /** N° de presupuesto (Servicio Técnico / TYP). */
+  presupuesto?: string;
   comentario: string;
   lineas: LineaPedido[];
 };
@@ -245,6 +247,11 @@ const TODAS_LAS_AREAS = [
   { label: "Transición y Postventa", email: "typ@nebchile.cl", prefijo: "TYP" },
 ];
 
+/** Centro «General» de un área (SSTGNR… / TYPGNR…): no lleva presupuesto en PDF. */
+function esCentroGeneral(codigo: string): boolean {
+  return /^(SST|TYP)GNR/i.test(codigo);
+}
+
 const OPCIONES_DESPACHO = [
   "RETIRA LOGISTICA NEB",
   "RETIRA SOLICITANTE",
@@ -284,6 +291,7 @@ type ResumenEnvio = {
   despacho: string;
   clasificador1: string;
   clasificador2: string;
+  presupuesto: string;
   para: string;
   cc: string;
   asunto: string;
@@ -374,6 +382,7 @@ function ConfirmarEnvioDialog({
   if (resumen.despacho) datos.push(["Despacho", resumen.despacho]);
   if (resumen.clasificador1) datos.push(["Clasificador 1", resumen.clasificador1]);
   if (resumen.clasificador2) datos.push(["Clasificador 2", resumen.clasificador2]);
+  if (resumen.presupuesto) datos.push(["N° presupuesto", resumen.presupuesto]);
   if (resumen.adjuntos.length) datos.push(["Adjuntos", resumen.adjuntos.join(", ")]);
 
   return createPortal(
@@ -760,6 +769,8 @@ export default function EnviarPedidoForm({
   const [comentario, setComentario] = useState("");
   // Texto extra del asunto del correo (aparte del comentario).
   const [asuntoExtra, setAsuntoExtra] = useState("");
+  // N° del presupuesto (PSA, PST…): Servicio Técnico y TYP lo informan para trazarlo.
+  const [presupuesto, setPresupuesto] = useState("");
 
   const [lineas, setLineas] = useState<LineaPedido[]>([]);
   const [registrando, setRegistrando] = useState(false);
@@ -972,10 +983,22 @@ export default function EnviarPedidoForm({
     [centros, centroSel]
   );
 
+  // Servicio Técnico y TYP: N° de presupuesto, y el PDF del presupuesto adjunto.
+  // En el centro «General» del área solo queda el número, y es opcional.
+  const areaConPresupuesto = areaActual.prefijo === "SST" || areaActual.prefijo === "TYP";
+  const centroGeneral = esCentroGeneral(centroSel);
+  const presupuestoObligatorio = areaConPresupuesto && !centroGeneral;
+  // Sin cuenta Google (maestros) no se pueden adjuntar archivos: ahí solo se pide el número.
+  const pdfObligatorio = presupuestoObligatorio && Boolean(googleEmail);
+  const tienePdf = adjuntos.some((f) => /\.pdf$/i.test(f.name));
+
   function cambiarArea(email: string) {
     setAreaDestino(email);
     // El centro elegido puede no pertenecer a la nueva área: se limpia siempre.
     setCentroSel("");
+    // El N° de presupuesto solo aplica a Servicio Técnico y TYP.
+    const nueva = AREAS.find((a) => a.email === email);
+    if (nueva && nueva.prefijo !== "SST" && nueva.prefijo !== "TYP") setPresupuesto("");
     setRegistro(null);
   }
 
@@ -1161,11 +1184,15 @@ export default function EnviarPedidoForm({
           ? "Selecciona el Clasificador 1."
           : !clasificador2
             ? "Selecciona el Clasificador 2."
-            : lineasCompletas.length === 0
-              ? "Agrega al menos un artículo con cantidad."
-              : fechaEntrega && fechaEntrega < minEntrega
-                ? `La fecha de entrega debe ser desde el ${formatFecha(minEntrega)} (10 días hábiles). Marca «Pedido urgente» para elegir una anterior.`
-                : null;
+            : presupuestoObligatorio && !presupuesto.trim()
+              ? "Ingresa el N° de presupuesto."
+              : pdfObligatorio && !tienePdf
+                ? "Adjunta el presupuesto en PDF."
+                : lineasCompletas.length === 0
+                  ? "Agrega al menos un artículo con cantidad."
+                  : fechaEntrega && fechaEntrega < minEntrega
+                    ? `La fecha de entrega debe ser desde el ${formatFecha(minEntrega)} (10 días hábiles). Marca «Pedido urgente» para elegir una anterior.`
+                    : null;
 
   const puedeEnviar = !faltante;
   const fechaInvalida = Boolean(fechaEntrega && fechaEntrega < minEntrega);
@@ -1188,9 +1215,13 @@ export default function EnviarPedidoForm({
           ? "clasificador1"
           : !clasificador2
             ? "clasificador2"
-            : lineasCompletas.length === 0
-              ? "seccion-articulos"
-              : "fechaEntrega";
+            : presupuestoObligatorio && !presupuesto.trim()
+              ? "presupuesto"
+              : pdfObligatorio && !tienePdf
+                ? "adjuntar-presupuesto"
+                : lineasCompletas.length === 0
+                  ? "seccion-articulos"
+                  : "fechaEntrega";
     const el = document.getElementById(idPrimero);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
     if (idPrimero !== "seccion-articulos") el?.focus({ preventScroll: true });
@@ -1201,6 +1232,10 @@ export default function EnviarPedidoForm({
     { label: "Centro de negocio", ok: Boolean(centroSel) },
     { label: "Clasificador 1", ok: Boolean(clasificador1) },
     { label: "Clasificador 2", ok: Boolean(clasificador2) },
+    ...(presupuestoObligatorio
+      ? [{ label: "N° de presupuesto", ok: presupuesto.trim().length > 0 }]
+      : []),
+    ...(pdfObligatorio ? [{ label: "Presupuesto en PDF adjunto", ok: tienePdf }] : []),
     { label: "Al menos un artículo con cantidad", ok: lineasCompletas.length > 0 },
   ];
 
@@ -1238,6 +1273,7 @@ export default function EnviarPedidoForm({
       `Centro de Costo: ${centroDesc}`.trimEnd(),
       `Clasificador 1: ${clasificador1}`.trimEnd(),
       `Clasificador 2: ${clasificador2}`.trimEnd(),
+      ...(presupuesto.trim() ? [`N° de presupuesto: ${presupuesto.trim()}`] : []),
       `Despacho: ${despacho}`.trimEnd(),
       `Fecha de entrega: ${formatFecha(fechaEntrega)}${urgente ? " (PEDIDO URGENTE)" : ""}`.trimEnd(),
       "",
@@ -1253,6 +1289,7 @@ export default function EnviarPedidoForm({
     centroDesc,
     clasificador1,
     clasificador2,
+    presupuesto,
     comentario,
     despacho,
     fechaEntrega,
@@ -1360,6 +1397,7 @@ export default function EnviarPedidoForm({
           clasificador2: clasificador2.trim(),
           despacho: despacho.trim(),
           comentario: comentario.trim(),
+          presupuesto: areaConPresupuesto ? presupuesto.trim() : "",
           items: lineasCompletas.map((l) => ({
             codigo: l.codigo,
             nombre: l.nombre,
@@ -1501,6 +1539,7 @@ export default function EnviarPedidoForm({
     centroSel !== "" ||
     comentario.trim() !== "" ||
     asuntoExtra.trim() !== "" ||
+    presupuesto.trim() !== "" ||
     clasificador1 !== "" ||
     clasificador2 !== "";
 
@@ -1526,6 +1565,7 @@ export default function EnviarPedidoForm({
         fechaEntrega,
         urgente,
         asuntoExtra,
+        presupuesto,
         comentario,
         lineas,
       },
@@ -1553,6 +1593,7 @@ export default function EnviarPedidoForm({
     setDespacho(d.despacho ?? "");
     setComentario(d.comentario ?? "");
     setAsuntoExtra(d.asuntoExtra ?? "");
+    setPresupuesto(d.presupuesto ?? "");
     setUrgente(d.urgente === true);
     // Una fecha ya vencida (o anterior al mínimo de un pedido normal) vuelve
     // al valor por defecto.
@@ -1586,6 +1627,7 @@ export default function EnviarPedidoForm({
     setDespacho("");
     setComentario("");
     setAsuntoExtra("");
+    setPresupuesto("");
     setAdjuntos([]);
     setErrorAdjuntos(null);
     setFechaEntrega(fechaEntregaPorDefecto());
@@ -1667,6 +1709,7 @@ export default function EnviarPedidoForm({
     despacho,
     clasificador1,
     clasificador2,
+    presupuesto: areaConPresupuesto ? presupuesto.trim() : "",
     para,
     cc,
     asunto,
@@ -2038,6 +2081,33 @@ export default function EnviarPedidoForm({
                 disponibles).
               </p>
             </div>
+
+            {areaConPresupuesto && (
+              <div className="md:col-span-2">
+                <label htmlFor="presupuesto" className={labelClass}>
+                  N° de presupuesto{" "}
+                  {presupuestoObligatorio ? (
+                    <span className="text-destructive">*</span>
+                  ) : (
+                    <span className="font-normal normal-case">(opcional)</span>
+                  )}
+                </label>
+                <input
+                  id="presupuesto"
+                  type="text"
+                  className={claseCampo(errores && presupuestoObligatorio && !presupuesto.trim())}
+                  value={presupuesto}
+                  onChange={(e) => setPresupuesto(e.target.value)}
+                  maxLength={60}
+                  placeholder="Ej.: PSA-1234, PST-567…"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {centroGeneral
+                    ? `Centro general de ${areaActual.label}: no lleva el presupuesto en PDF; el número es opcional.`
+                    : "Sirve para trazar el pedido con su presupuesto. Va en el correo y queda registrado en el pedido."}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="mt-6 border-t border-border pt-5">
@@ -2138,7 +2208,19 @@ export default function EnviarPedidoForm({
           </div>
 
           <div className="mt-4">
-            <span className={labelClass}>Archivos adjuntos</span>
+            <span id="adjuntar-presupuesto" className={labelClass}>
+              Archivos adjuntos
+              {pdfObligatorio && <span className="text-destructive"> *</span>}
+            </span>
+            {pdfObligatorio && (
+              <p
+                className={`mb-2 text-xs font-medium ${
+                  errores && !tienePdf ? "text-destructive" : "text-warning"
+                }`}
+              >
+                Adjunta el presupuesto en PDF (obligatorio para este centro). Se envía con el correo.
+              </p>
+            )}
             {googleEmail ? (
               <>
                 <input
