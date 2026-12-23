@@ -496,6 +496,8 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
   >(null);
 
   const detalleRef = useRef<HTMLElement>(null);
+  // Pedido de la URL (?pedido=) que ya se abrió: evita reabrirlo en cada refresco de la lista.
+  const urlAplicada = useRef<string | undefined>(undefined);
   const ultimaCarga = useRef(0);
 
   async function cargarPedidos(inicial = false) {
@@ -533,6 +535,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
           : ((lista.find(esUrgentePendiente) ?? lista[0])?.pedidoId ?? null))
       );
       if (pedidoDeUrl) {
+        urlAplicada.current = pedidoDeUrl;
         window.setTimeout(() => {
           document.getElementById(`pedido-${pedidoDeUrl}`)?.scrollIntoView({ block: "nearest" });
           // En pantallas angostas el detalle queda debajo de la lista.
@@ -551,6 +554,20 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
     const t = window.setTimeout(() => void cargarPedidos(true), 0);
     return () => window.clearTimeout(t);
   }, []);
+
+  // Con la pantalla ya abierta, un enlace a otro pedido (p. ej. desde la campanita) solo cambia
+  // el ?pedido= de la URL: sin esto el panel seguía en el pedido anterior.
+  useEffect(() => {
+    if (!pedidoInicial || urlAplicada.current === pedidoInicial) return;
+    if (!pedidos.some((p) => p.pedidoId === pedidoInicial)) return;
+    const t = window.setTimeout(() => {
+      urlAplicada.current = pedidoInicial;
+      setSeleccionado(pedidoInicial);
+      document.getElementById(`pedido-${pedidoInicial}`)?.scrollIntoView({ block: "nearest" });
+      if (window.innerWidth < 1024) detalleRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [pedidoInicial, pedidos]);
 
   // Personas activas del maestro de empleados, para «Recepcionado por». Es
   // opcional: si falla, el campo sigue aceptando texto libre.
