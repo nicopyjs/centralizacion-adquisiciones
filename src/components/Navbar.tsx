@@ -182,7 +182,7 @@ export default function Navbar() {
           </nav>
         )}
 
-        {!pathname.startsWith("/acceso") && !anonimo && avisos.length > 0 && (
+        {!pathname.startsWith("/acceso") && !anonimo && perfil !== null && (
           <div className="relative ml-auto hidden shrink-0 sm:block">
             <button
               type="button"
@@ -203,6 +203,9 @@ export default function Navbar() {
             </button>
             {campanaAbierta && (
               <div className="absolute right-0 top-full z-50 mt-1 w-80 rounded-lg border border-border bg-card p-1 shadow-lg">
+                {avisos.length === 0 && (
+                  <p className="px-3 py-2 text-sm text-muted-foreground">No tienes avisos nuevos.</p>
+                )}
                 {avisos.slice(0, 10).map((a) => {
                   const contenido = (
                     <>

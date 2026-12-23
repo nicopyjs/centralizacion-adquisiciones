@@ -27,6 +27,8 @@ export type EntradaUsuario =
 
 const ADQUISICIONES = ["dsuazo", "pecheverria", "cbustos", "kgutierrez"];
 const ADMINS = ["npalma"];
+/** Correos de los admins (fijos en el código). */
+export const correosAdmin = (): string[] => ADMINS.map((u) => `${u}${DOMINIO}`);
 const TODAS_LAS_AREAS: Area[] = AREAS.map((a) => a.id);
 
 const POR_AREA: Record<Area, string[]> = {

@@ -2,6 +2,7 @@ import { avisarAlSolicitante } from "@/lib/avisos";
 import { db } from "@/lib/chat";
 import { tieneConexionGoogle } from "@/lib/google-oauth";
 import { notificar } from "@/lib/notificaciones";
+import { correosAdmin } from "@/lib/usuarios";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
 import { detalleOC, ocsIngresadas } from "@/lib/defontana";
 
@@ -63,17 +64,19 @@ export async function cerrarOCAprobada(p: OCPendiente, aprobadoPor?: string): Pr
       ademas: desdeAprobador ? [creador] : [],
     }
   );
-  // Aviso dentro de la app para quien creó la OC (una sola vez por OC).
-  if (creador && creador !== aprobadoPor) {
+  // Aviso dentro de la app (campanita) para quien creó la OC y para los admins; una sola
+  // vez por OC y persona, y no a quien acaba de aprobarla.
+  const destinatarios = new Set([creador, ...correosAdmin()].map((e) => e?.trim().toLowerCase()).filter(Boolean));
+  for (const email of destinatarios) {
+    if (email === aprobadoPor?.trim().toLowerCase()) continue;
     const nuevo = await db()
-      .set(`aviso:notif-oc:${p.numero}`, "1", { nx: true, ex: 7 * 24 * 3600 })
+      .set(`aviso:notif-oc:${p.numero}:${email}`, "1", { nx: true, ex: 7 * 24 * 3600 })
       .catch(() => "OK");
-    if (nuevo) {
-      await notificar(creador, {
-        texto: `Se aprobó la OC ${p.numero}${p.proveedor ? ` (${p.proveedor})` : ""} del pedido ${p.folio}.`,
-        href: `/gestion-pedidos?pedido=${encodeURIComponent(p.folio)}`,
-      });
-    }
+    if (!nuevo) continue;
+    await notificar(email, {
+      texto: `Se aprobó la OC ${p.numero}${p.proveedor ? ` (${p.proveedor})` : ""} del pedido ${p.folio}.`,
+      href: `/gestion-pedidos?pedido=${encodeURIComponent(p.folio)}`,
+    });
   }
   await db().del(kOC(p.numero));
   await db().srem(INDICE, String(p.numero));
