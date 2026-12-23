@@ -126,6 +126,13 @@ async function config(): Promise<Record<string, EntradaUsuario>> {
   return cfg;
 }
 
+/** Cuentas con perfil Adquisiciones (las de la lista de Usuarios), sin los admins. */
+export async function correosAdquisiciones(): Promise<string[]> {
+  return Object.entries(await config())
+    .filter(([, e]) => e.perfil === "adquisiciones")
+    .map(([email]) => email);
+}
+
 export type PerfilUsuario = { perfil: Perfil; areas: Area[]; admin: boolean };
 
 /** Perfil y áreas permitidas de un correo, o null si no tiene acceso. */

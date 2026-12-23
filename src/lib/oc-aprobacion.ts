@@ -2,7 +2,7 @@ import { avisarAlSolicitante } from "@/lib/avisos";
 import { db } from "@/lib/chat";
 import { tieneConexionGoogle } from "@/lib/google-oauth";
 import { notificar } from "@/lib/notificaciones";
-import { correosAdmin } from "@/lib/usuarios";
+import { correosAdmin, correosAdquisiciones } from "@/lib/usuarios";
 import { articulosSheetId, readRange } from "@/lib/google-sheets";
 import { detalleOC, ocsIngresadas } from "@/lib/defontana";
 
@@ -64,9 +64,9 @@ export async function cerrarOCAprobada(p: OCPendiente, aprobadoPor?: string): Pr
       ademas: desdeAprobador ? [creador] : [],
     }
   );
-  // Aviso dentro de la app (campanita) para quien creó la OC y para los admins; una sola
+  // Aviso dentro de la app (campanita) para quien creó la OC, los admins y todo Adquisiciones; una sola
   // vez por OC y persona, y no a quien acaba de aprobarla.
-  const destinatarios = new Set([creador, ...correosAdmin()].map((e) => e?.trim().toLowerCase()).filter(Boolean));
+  const destinatarios = new Set([creador, ...correosAdmin(), ...(await correosAdquisiciones().catch(() => []))].map((e) => e?.trim().toLowerCase()).filter(Boolean));
   for (const email of destinatarios) {
     if (email === aprobadoPor?.trim().toLowerCase()) continue;
     const nuevo = await db()
