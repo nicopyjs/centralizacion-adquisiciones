@@ -10,6 +10,7 @@ import { cookies } from "next/headers";
  *  - adquisiciones : gestiona los pedidos (Gestión de Pedidos, con edición)
  *  - supervisor    : consulta los pedidos de su área (solo lectura)
  *  - maestro       : igual que supervisor
+ *  - proveedores   : solo ve Gestión comercial proveedores (sin pedidos ni KPIs)
  *
  * Supervisor y maestro inician sesión eligiendo además un área (Refacciones,
  * Servicio Técnico, Instalaciones, Transición y Postventa) y solo ven los
@@ -20,7 +21,7 @@ import { cookies } from "next/headers";
  *                              sesiones abiertas dejan de valer.
  */
 
-export type Perfil = "adquisiciones" | "supervisor" | "maestro";
+export type Perfil = "adquisiciones" | "supervisor" | "maestro" | "proveedores";
 /** adquisiciones edita todo; solicitante (supervisor/maestro) solo consulta. */
 export type Rol = "adquisiciones" | "solicitante";
 
@@ -28,6 +29,7 @@ export const PERFILES: { id: Perfil; label: string }[] = [
   { id: "adquisiciones", label: "Adquisiciones" },
   { id: "supervisor", label: "Supervisor" },
   { id: "maestro", label: "Maestro" },
+  { id: "proveedores", label: "Proveedores" },
 ];
 
 export type Area =
@@ -98,7 +100,7 @@ function sesionDeToken(token: string | undefined): Sesion | null {
   if (!esPerfil(perfil) || !area || !exp || !firma) return null;
   if (!iguales(firma, firmar(`${perfil}.${area}.${exp}`))) return null;
   if (Number(exp) <= Date.now()) return null;
-  if (perfil === "adquisiciones") return { perfil, area: null };
+  if (perfil === "adquisiciones" || perfil === "proveedores") return { perfil, area: null };
   return esArea(area) ? { perfil, area } : null;
 }
 
@@ -111,6 +113,20 @@ export async function getSesion(): Promise<Sesion | null> {
 /** Perfil de la sesión actual, o null si no hay sesión válida. */
 export async function getPerfil(): Promise<Perfil | null> {
   return (await getSesion())?.perfil ?? null;
+}
+
+/**
+ * ¿La sesión puede usar Gestión comercial proveedores? Adquisiciones y el perfil
+ * «proveedores», siempre que la cuenta siga en la lista con ese mismo perfil.
+ */
+export async function haySesionProveedores(): Promise<boolean> {
+  const perfil = await getPerfil();
+  if (perfil !== "adquisiciones" && perfil !== "proveedores") return false;
+  const [{ getGoogleEmail }, { perfilDeEmail }] = await Promise.all([
+    import("@/lib/google-oauth"),
+    import("@/lib/usuarios"),
+  ]);
+  return (await perfilDeEmail(await getGoogleEmail()))?.perfil === perfil;
 }
 
 /** ¿La petición actual trae una sesión válida de Adquisiciones? */

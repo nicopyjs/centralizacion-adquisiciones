@@ -27,6 +27,8 @@ export default async function KpisPage() {
   // Solo Adquisiciones mide su propio desempeño; el admin que está viendo un
   // área vuelve a Adquisiciones desde la tarjeta.
   const admin = (await perfilDeEmail(await getGoogleEmail()))?.admin ?? false;
+  // El perfil «proveedores» solo tiene Gestión comercial proveedores.
+  if (perfil === "proveedores") redirect("/gestion-comercial-proveedores");
   if (perfil !== "adquisiciones") {
     if (admin) return <CambiarVistaAdmin destino="adquisiciones" />;
     redirect("/mis-pedidos");

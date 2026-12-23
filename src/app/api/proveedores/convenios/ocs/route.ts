@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPerfil } from "@/lib/auth";
+import { haySesionProveedores } from "@/lib/auth";
 import { getCentrosNegocio } from "@/lib/centros";
 import { listarOCProveedor } from "@/lib/defontana";
 
@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 /** GET ?rut=&anio= → OC del proveedor emitidas ese año (sin anuladas) para elegir las de un convenio especial. */
 export async function GET(request: Request) {
-  if ((await getPerfil()) !== "adquisiciones") return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  if (!(await haySesionProveedores())) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const rut = params.get("rut") ?? "";
   const anio = Number(params.get("anio"));

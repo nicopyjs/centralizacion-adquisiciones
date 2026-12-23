@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { haySesion } from "@/lib/auth";
+import { haySesionProveedores } from "@/lib/auth";
 import { db } from "@/lib/chat";
 import { getCentrosNegocio } from "@/lib/centros";
 import { type LineaProveedor, lineaDeProveedor } from "@/lib/defontana";
@@ -25,7 +25,7 @@ type Guardado = { calculado: number; datos: LineaProveedor };
  * de movimientos contables más la API para los últimos días.
  */
 export async function GET(request: Request) {
-  if (!(await haySesion())) {
+  if (!(await haySesionProveedores())) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
   const params = new URL(request.url).searchParams;

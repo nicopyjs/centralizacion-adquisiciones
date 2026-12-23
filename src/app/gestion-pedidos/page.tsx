@@ -34,6 +34,8 @@ export default async function GestionPedidosPage({
   // Supervisor y Maestro solo consultan: van a su vista. El admin, que puede
   // estar mirando un área, elige volver a Adquisiciones.
   const admin = (await perfilDeEmail(await getGoogleEmail()))?.admin ?? false;
+  // El perfil «proveedores» solo tiene Gestión comercial proveedores.
+  if (perfil === "proveedores") redirect("/gestion-comercial-proveedores");
   if (perfil !== "adquisiciones") {
     if (admin) return <CambiarVistaAdmin destino="adquisiciones" />;
     redirect("/mis-pedidos");

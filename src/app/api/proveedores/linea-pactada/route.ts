@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPerfil } from "@/lib/auth";
+import { haySesionProveedores } from "@/lib/auth";
 import { guardarLineaPactada } from "@/lib/proveedores-linea";
 import { proveedorPorRut, rutClave } from "@/lib/proveedores-maestro";
 import { PROVEEDORES_CON_LINEA } from "@/lib/proveedores-linea";
@@ -9,7 +9,7 @@ const MAXIMO = 100_000_000_000;
 
 /** PUT { rut, monto } → guarda la línea pactada de ese proveedor (0 = sin línea). Solo Adquisiciones. */
 export async function PUT(request: Request) {
-  if ((await getPerfil()) !== "adquisiciones") {
+  if (!(await haySesionProveedores())) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
   const body = (await request.json().catch(() => null)) as { rut?: unknown; monto?: unknown } | null;

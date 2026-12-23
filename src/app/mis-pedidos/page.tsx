@@ -32,6 +32,7 @@ export default async function MisPedidosPage({
       </div>
     );
   }
+  if (sesion.perfil === "proveedores") redirect("/gestion-comercial-proveedores");
   // Adquisiciones trabaja en Gestión de Pedidos; el admin elige un área.
   if (sesion.perfil === "adquisiciones" || !sesion.area) {
     if ((await perfilDeEmail(await getGoogleEmail()))?.admin) {

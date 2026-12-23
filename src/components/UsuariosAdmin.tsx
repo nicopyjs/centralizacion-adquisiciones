@@ -7,7 +7,7 @@ type Area = "refacciones" | "servicio-tecnico" | "instalaciones" | "transicion-p
 
 export type UsuarioUI = {
   email: string;
-  perfil: "admin" | "adquisiciones" | "supervisor";
+  perfil: "admin" | "adquisiciones" | "proveedores" | "supervisor";
   areas: Area[];
   ve: "todo" | "area" | "propios";
   nombres: string[];
@@ -23,7 +23,7 @@ type Borrador = {
   /** "" = cuenta nueva. */
   original: string;
   email: string;
-  perfil: "adquisiciones" | "supervisor";
+  perfil: "adquisiciones" | "proveedores" | "supervisor";
   areas: Area[];
   ve: "area" | "propios";
   nombres: string[];
@@ -31,7 +31,7 @@ type Borrador = {
   soloVer: boolean;
 };
 
-const PERFIL_LABEL = { admin: "Admin", adquisiciones: "Adquisiciones", supervisor: "Supervisor" } as const;
+const PERFIL_LABEL = { admin: "Admin", adquisiciones: "Adquisiciones", proveedores: "Solo proveedores", supervisor: "Supervisor" } as const;
 const VE_LABEL = { todo: "Todos los pedidos", area: "Todo su área", propios: "Solo los suyos" } as const;
 
 const th = "px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground";
@@ -84,7 +84,7 @@ export default function UsuariosAdmin({
     setBorrador({
       original: u.email,
       email: u.email,
-      perfil: u.perfil === "adquisiciones" ? "adquisiciones" : "supervisor",
+      perfil: u.perfil === "adquisiciones" || u.perfil === "proveedores" ? u.perfil : "supervisor",
       areas: u.areas,
       ve: u.ve === "propios" ? "propios" : "area",
       nombres: u.nombres,
@@ -160,6 +160,7 @@ export default function UsuariosAdmin({
           >
             <option value="supervisor">Supervisor</option>
             <option value="adquisiciones">Adquisiciones</option>
+            <option value="proveedores">Solo proveedores (Gestión comercial)</option>
           </select>
         </td>
         <td className={td}>

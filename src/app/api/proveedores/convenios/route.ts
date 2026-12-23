@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPerfil, haySesion } from "@/lib/auth";
+import { haySesionProveedores } from "@/lib/auth";
 import { db } from "@/lib/chat";
 import { getCentrosNegocio } from "@/lib/centros";
 import { type ConvenioOC, conveniosDeProveedor } from "@/lib/defontana";
@@ -15,7 +15,7 @@ type Guardado = { calculado: number; ocs: number[]; convenios: ConvenioOC[] };
 
 /** GET ?rut=[&refrescar=1] → convenios especiales del proveedor, calculados (se guardan 15 min). */
 export async function GET(request: Request) {
-  if (!(await haySesion())) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  if (!(await haySesionProveedores())) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const rut = params.get("rut") ?? "";
   if (!rutClave(rut)) return NextResponse.json({ error: "Falta el RUT." }, { status: 400 });
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
 
 /** PUT { rut, ocs: number[] } → guarda las OC del convenio especial (solo Adquisiciones). */
 export async function PUT(request: Request) {
-  if ((await getPerfil()) !== "adquisiciones") return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  if (!(await haySesionProveedores())) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   const body = (await request.json().catch(() => null)) as { rut?: unknown; ocs?: unknown } | null;
   const rut = typeof body?.rut === "string" ? body.rut : "";
   const ocs = body?.ocs;

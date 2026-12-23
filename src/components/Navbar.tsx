@@ -36,7 +36,7 @@ export default function Navbar() {
         setAdmin(Boolean(d?.admin));
         setAprobadorOC(Boolean(d?.aprobadorOC));
         setAnonimo(Boolean(d) && !d.googleEmail);
-        if (d?.perfil && d.perfil !== "adquisiciones") {
+        if (d?.perfil && d.perfil !== "adquisiciones" && d.perfil !== "proveedores") {
           fetch("/api/pedidos/aprobacion?contar=1", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((c) => {
@@ -105,7 +105,9 @@ export default function Navbar() {
           ? [TAB_GESTION, TAB_MIS_PEDIDOS]
           : admin
             ? [TAB_GESTION, TAB_KPIS, TAB_PROVEEDORES, TAB_MIS_PEDIDOS, TAB_USUARIOS]
-            : perfil === "adquisiciones"
+            : perfil === "proveedores"
+              ? [TAB_PROVEEDORES]
+              : perfil === "adquisiciones"
               ? [TAB_GESTION, TAB_KPIS, TAB_PROVEEDORES]
               : [TAB_MIS_PEDIDOS]),
         ...(aprobadorOC ? [TAB_APROBACION_OC] : []),

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { haySesion } from "@/lib/auth";
+import { haySesionProveedores } from "@/lib/auth";
 import { buscarProveedores, rutFormateado } from "@/lib/proveedores-maestro";
 
 /** GET ?q=texto → hasta 8 proveedores de la planilla cuyo nombre o RUT coincide. */
 export async function GET(request: Request) {
-  if (!(await haySesion())) {
+  if (!(await haySesionProveedores())) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
   const q = (new URL(request.url).searchParams.get("q") ?? "").trim();

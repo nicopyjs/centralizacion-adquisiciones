@@ -93,7 +93,9 @@ export async function GET(request: Request) {
         SESSION_COOKIE,
         crearToken(
           usuario.perfil,
-          usuario.perfil === "adquisiciones" ? null : (usuario.areas[0] ?? null)
+          usuario.perfil === "adquisiciones" || usuario.perfil === "proveedores"
+            ? null
+            : (usuario.areas[0] ?? null)
         ),
         {
           httpOnly: true,

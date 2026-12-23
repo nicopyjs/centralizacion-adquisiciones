@@ -10,6 +10,7 @@ import { db } from "@/lib/chat";
  *  - admin         : Adquisiciones + supervisor de todas las áreas; cambia de
  *                    vista (Gestión de Pedidos / Pedidos del Área) sin cerrar sesión.
  *                    Está fijo en el código (ADMINS) y no se puede editar.
+ *  - proveedores   : solo entra a Gestión comercial proveedores.
  *  - supervisor    : consulta/reporta los pedidos de sus áreas. Quien está en
  *                    más de un área (p. ej. nicolas, ercio) puede cambiar de
  *                    área; la sesión trabaja en una a la vez. Ve solo los pedidos
@@ -21,6 +22,7 @@ import { db } from "@/lib/chat";
  */
 export type EntradaUsuario =
   | { perfil: "adquisiciones" }
+  | { perfil: "proveedores" }
   | { perfil: "supervisor"; areas: Area[]; ve: "propios" | "area"; nombres: string[] };
 
 const ADQUISICIONES = ["dsuazo", "pecheverria", "cbustos", "kgutierrez"];
@@ -132,6 +134,7 @@ export async function perfilDeEmail(email: string | null | undefined): Promise<P
   }
   const e = (await config())[correo];
   if (!e) return null;
+  if (e.perfil === "proveedores") return { perfil: "proveedores", areas: [], admin: false };
   return e.perfil === "adquisiciones"
     ? { perfil: "adquisiciones", areas: [], admin: false }
     : { perfil: "supervisor", areas: e.areas, admin: false };
@@ -182,7 +185,7 @@ export function esDeSolicitante(propios: Set<string> | null, solicitante: string
 
 export type FilaUsuario = {
   email: string;
-  perfil: "admin" | "adquisiciones" | "supervisor";
+  perfil: "admin" | "adquisiciones" | "proveedores" | "supervisor";
   areas: Area[];
   /** "todo": ve todos los pedidos; "area": todos los de su área; "propios": solo los suyos. */
   ve: "todo" | "area" | "propios";
@@ -203,15 +206,15 @@ export async function listaUsuarios(): Promise<FilaUsuario[]> {
     fijo: true,
   }));
   const cfg = await config();
-  const orden = (e: EntradaUsuario) => (e.perfil === "adquisiciones" ? 0 : 1);
+  const orden = (e: EntradaUsuario) => (e.perfil === "adquisiciones" ? 0 : e.perfil === "proveedores" ? 1 : 2);
   const entradas = Object.entries(cfg).sort(
     ([ea, a], [eb, b]) => orden(a) - orden(b) || ea.localeCompare(eb)
   );
   for (const [email, e] of entradas) {
     if (ADMINS.some((u) => `${u}${DOMINIO}` === email)) continue;
     filas.push(
-      e.perfil === "adquisiciones"
-        ? { email, perfil: "adquisiciones", areas: [], ve: "todo", nombres: [], fijo: false }
+      e.perfil === "adquisiciones" || e.perfil === "proveedores"
+        ? { email, perfil: e.perfil, areas: [], ve: "todo", nombres: [], fijo: false }
         : { email, perfil: "supervisor", areas: e.areas, ve: e.ve === "propios" ? "propios" : "area", nombres: e.nombres, fijo: false }
     );
   }
@@ -234,6 +237,7 @@ export function validarEntrada(input: {
   if (ADMINS.some((u) => `${u}${DOMINIO}` === email)) return "Esa cuenta es admin y no se edita aquí.";
 
   if (input.perfil === "adquisiciones") return { email, entrada: { perfil: "adquisiciones" } };
+  if (input.perfil === "proveedores") return { email, entrada: { perfil: "proveedores" } };
   if (input.perfil !== "supervisor") return "Perfil no válido.";
 
   const areas = (Array.isArray(input.areas) ? input.areas : []).filter(esArea);

@@ -23,7 +23,7 @@ export default async function GestionComercialProveedoresPage() {
       </div>
     );
   }
-  if (perfil !== "adquisiciones") {
+  if (perfil !== "adquisiciones" && perfil !== "proveedores") {
     const admin = (await perfilDeEmail(await getGoogleEmail()))?.admin ?? false;
     if (admin) return <CambiarVistaAdmin destino="adquisiciones" />;
     redirect("/mis-pedidos");
