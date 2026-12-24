@@ -4841,6 +4841,9 @@ function DialogoDetalleOC({
               <div>
                 <p className={labelClass}>Consultas de aprobación</p>
                 <div className="mt-1 space-y-2 rounded-lg border border-border p-3">
+                  {consultas.some((c) => c.lineas.length === 0) && (
+                    <HistorialConsultas eventos={consultas.filter((c) => c.lineas.length === 0)} />
+                  )}
                   {Array.from(new Set(consultas.flatMap((c) => c.lineas))).sort((a, b) => a - b).map((linea) => (
                     <div key={linea}>
                       <p className="text-xs font-bold text-primary">

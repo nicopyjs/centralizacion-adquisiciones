@@ -44,6 +44,11 @@ export default function TodasLasConsultas() {
                 </span>
               )}
             </h3>
+            {oc.eventos.some((e) => e.lineas.length === 0) && (
+              <div className="mt-1.5 border-l-2 border-red-300 pl-2">
+                <HistorialConsultas eventos={oc.eventos.filter((e) => e.lineas.length === 0)} />
+              </div>
+            )}
             {Array.from(new Set(oc.eventos.flatMap((e) => e.lineas)))
               .sort((a, b) => a - b)
               .map((linea) => (

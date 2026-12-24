@@ -4,12 +4,14 @@ const TITULO: Record<EventoConsulta["tipo"], string> = {
   consulta: "Consulta",
   respuesta: "Respuesta",
   aclarado: "Aclarado",
+  anulada: "OC anulada · motivo",
 };
 
 const COLOR: Record<EventoConsulta["tipo"], string> = {
   consulta: "text-red-700",
   respuesta: "text-primary",
   aclarado: "text-emerald-800",
+  anulada: "text-red-700",
 };
 
 const cuando = (ts: number) =>

@@ -132,6 +132,7 @@ export default function AprobacionOCPanel() {
   // Anular también va en dos pasos: «Anular» y luego «Confirmar».
   const [anularConfirmando, setAnularConfirmando] = useState<number | null>(null);
   const [anulando, setAnulando] = useState<number | null>(null);
+  const [motivosAnular, setMotivosAnular] = useState<Record<number, string>>({});
 
   async function anular(numero: number) {
     setAnulando(numero);
@@ -140,7 +141,7 @@ export default function AprobacionOCPanel() {
       const r = await fetch("/api/oc-aprobacion/anular", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ numero }),
+        body: JSON.stringify({ numero, motivo: motivosAnular[numero] }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "No se pudo anular.");
@@ -355,6 +356,22 @@ export default function AprobacionOCPanel() {
               </div>
             </div>
           )}
+          {puedeAprobar && anularConfirmando === oc.numero && (
+            <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3">
+              <label className="block text-xs font-bold uppercase tracking-wide text-red-700">
+                Motivo de la anulación (obligatorio)
+                <textarea
+                  value={motivosAnular[oc.numero] ?? ""}
+                  onChange={(e) => setMotivosAnular((p) => ({ ...p, [oc.numero]: e.target.value }))}
+                  maxLength={2000}
+                  rows={3}
+                  autoFocus
+                  placeholder="¿Por qué se anula esta OC? Queda en el historial y se avisa al solicitante."
+                  className="mt-1 w-full rounded-lg border border-border bg-card p-2 text-sm font-normal normal-case text-card-foreground"
+                />
+              </label>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             {puedeAprobar && (
               <div className="mr-auto flex items-center gap-2">
@@ -370,7 +387,7 @@ export default function AprobacionOCPanel() {
                     </button>
                     <button
                       type="button"
-                      disabled={anulando !== null}
+                      disabled={anulando !== null || !(motivosAnular[oc.numero] ?? "").trim()}
                       onClick={() => anular(oc.numero)}
                       className="inline-flex h-9 items-center rounded-lg bg-red-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-red-700 disabled:opacity-60"
                     >

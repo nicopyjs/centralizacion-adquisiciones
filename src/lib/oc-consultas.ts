@@ -8,8 +8,8 @@ import { db } from "@/lib/chat";
 export type ConsultaLinea = { por: string; ts: number; mensaje: string };
 export type Consultas = Record<string, ConsultaLinea>;
 export type EventoConsulta = {
-  tipo: "consulta" | "respuesta" | "aclarado";
-  /** N° de línea de la OC a las que se refiere. */
+  tipo: "consulta" | "respuesta" | "aclarado" | "anulada";
+  /** N° de línea de la OC a las que se refiere (vacío = la OC completa, p. ej. al anularla). */
   lineas: number[];
   por: string;
   ts: number;
