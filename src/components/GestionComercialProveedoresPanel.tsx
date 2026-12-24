@@ -65,7 +65,26 @@ function condicionLegible(c: string): string {
   return `${medio.charAt(0).toUpperCase()}${medio.slice(1)} a ${dias.join("/")} días`;
 }
 
+/** Solo presentación: misma fórmula que usa la tabla (facturas + cheques + tarjeta − anticipos). */
+const usadaDe = (p: Proveedor) =>
+  [p.facturasPendientes, p.chequesPendientes, p.tarjetaPendiente === undefined ? 0 : p.tarjetaPendiente].reduce<number>((a, x) => a + (x ?? 0), 0) - (p.anticipos ?? 0);
+
+type EstadoLinea = "critico" | "atencion" | "ok" | "sinlinea";
+function estadoDe(p: Proveedor): EstadoLinea {
+  if (p.lineaPactada === null || p.lineaPactada <= 0) return "sinlinea";
+  const pct = (usadaDe(p) / p.lineaPactada) * 100;
+  return pct >= 90 ? "critico" : pct >= 70 ? "atencion" : "ok";
+}
+
+const ESTILO_ESTADO: Record<EstadoLinea, { etiqueta: string; pill: string; punto: string }> = {
+  critico: { etiqueta: "Crítica", pill: "bg-red-100 text-red-800", punto: "bg-red-600" },
+  atencion: { etiqueta: "Atención", pill: "bg-amber-100 text-amber-800", punto: "bg-amber-500" },
+  ok: { etiqueta: "Holgada", pill: "bg-emerald-100 text-emerald-800", punto: "bg-emerald-600" },
+  sinlinea: { etiqueta: "Sin línea", pill: "bg-slate-100 text-slate-600", punto: "bg-slate-400" },
+};
+
 export default function GestionComercialProveedoresPanel() {
+  const [filtro, setFiltro] = useState<EstadoLinea | "todos">("todos");
   const [datos, setDatos] = useState<Proveedor[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -241,6 +260,25 @@ export default function GestionComercialProveedoresPanel() {
   const lista = elegido ? [elegido] : datos ? [...datos].sort((a, b) => (b.lineaPactada ?? 0) - (a.lineaPactada ?? 0)) : datos;
   const calculado = datos?.length ? Math.min(...datos.map((p) => p.calculado)) : null;
 
+  // Solo para mostrar: resumen y filtro de la vista.
+  const totales = (() => {
+    const cuenta: Record<EstadoLinea, number> = { critico: 0, atencion: 0, ok: 0, sinlinea: 0 };
+    let pactada = 0;
+    let usada = 0;
+    let conLinea = 0;
+    for (const p of lista ?? []) {
+      const e = estadoDe(p);
+      cuenta[e]++;
+      if (e !== "sinlinea") {
+        conLinea++;
+        pactada += p.lineaPactada ?? 0;
+        usada += usadaDe(p);
+      }
+    }
+    return { cuenta, pactada, usada, conLinea, disponible: pactada - usada, pctUsada: pactada > 0 ? Math.min(100, Math.max(0, (usada / pactada) * 100)) : 0 };
+  })();
+  const listaVista = lista && filtro !== "todos" && !elegido ? lista.filter((p) => estadoDe(p) === filtro) : lista;
+
   // Convenios especiales de cada proveedor a la vista: se piden una vez.
   const rutsVisibles = (lista ?? []).map((p) => p.rut).join("|");
   useEffect(() => {
@@ -268,7 +306,7 @@ export default function GestionComercialProveedoresPanel() {
       <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
         <table className="w-full min-w-[1200px] border-collapse text-sm">
           <thead>
-            <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground">
+            <tr className="bg-primary text-left text-[11px] font-bold uppercase tracking-wide text-primary-foreground [&>th:nth-child(7)]:bg-white/10">
               <th className="px-4 py-3">{enModal ? "Convenio" : "Proveedor"}</th>
               <th className="px-4 py-3 text-center">Línea pactada</th>
               <th className="px-4 py-3 text-center">Facturas</th>
@@ -286,6 +324,13 @@ export default function GestionComercialProveedoresPanel() {
               <tr>
                 <td colSpan={10} className="px-4 py-8 text-center text-muted-foreground">
                   Calculando la línea con los datos de Defontana… puede tardar hasta un minuto.
+                </td>
+              </tr>
+            )}
+            {!rows.length && !cargando && (
+              <tr>
+                <td colSpan={10} className="px-4 py-10 text-center text-muted-foreground">
+                  {filtro !== "todos" && !enModal ? "Ningún proveedor en este estado. Quita el filtro para ver todos." : "Sin proveedores para mostrar."}
                 </td>
               </tr>
             )}
@@ -316,7 +361,7 @@ export default function GestionComercialProveedoresPanel() {
               };
               return (
                 <Fragment key={p.id}>
-                  <tr className={`align-middle ${p.convenio ? "bg-amber-50/60" : ""}`}>
+                  <tr className={`align-middle transition-colors ${p.convenio ? "bg-amber-50/60" : "hover:bg-muted/40"}`}>
                     <td className="px-4 py-4">
                       {p.convenio ? (
                         <div className="border-l-2 border-amber-400 pl-3">
@@ -388,11 +433,12 @@ export default function GestionComercialProveedoresPanel() {
                     <td className="px-4 py-4 text-center">
                       {conLinea ? (
                         <>
-                          <div className={`text-base font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
+                          <div className={`text-lg font-extrabold tabular-nums ${textoDisp}`}>{clp(disponible)}</div>
                           <div className="mx-auto mt-1.5 h-2 w-36 overflow-hidden rounded-full bg-slate-200" title={`${pct.toFixed(0)}% de la línea usada`}>
                             <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
                           </div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          <div className="mt-1 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span className={`rounded-full px-1.5 py-px text-[10px] font-bold uppercase ${ESTILO_ESTADO[estadoDe(p)].pill}`}>{ESTILO_ESTADO[estadoDe(p)].etiqueta}</span>
                             {pct.toFixed(0)}% usada{completo ? "" : " · incompleto"}
                           </div>
                         </>
@@ -429,7 +475,7 @@ export default function GestionComercialProveedoresPanel() {
                         type="button"
                         disabled
                         title="Próximamente: adjuntar el PDF del convenio con el proveedor"
-                        className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground opacity-60"
+                        className="cursor-not-allowed rounded-lg border border-dashed border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground opacity-50"
                       >
                         Adjuntar PDF
                       </button>
@@ -725,38 +771,69 @@ export default function GestionComercialProveedoresPanel() {
   );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          {calculado
-            ? `Calculado a las ${new Date(calculado).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} desde Defontana.${actualizando ? " Actualizando…" : ""}`
-            : "Calculando desde Defontana…"}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            void cargar(true);
-            for (const p of lista ?? []) void cargarConvenios(p.rut, true);
-          }}
-          disabled={cargando}
-          className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-60"
-        >
-          {cargando ? "Calculando…" : "↻ Recalcular"}
-        </button>
-      </div>
+    <div className="space-y-4">
+      {/* Resumen: las tarjetas también filtran la tabla (solo cambia lo que se ve, no los datos). */}
+      {!elegido && lista && lista.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="rounded-xl border border-border bg-card p-3.5 shadow-sm">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Línea pactada total</div>
+            <div className="mt-1 text-xl font-extrabold tabular-nums text-primary">{clp(totales.pactada)}</div>
+            <div className="text-[11px] text-muted-foreground">{totales.conLinea} proveedores con línea</div>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-3.5 shadow-sm">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Usada / disponible</div>
+            <div className="mt-1 text-xl font-extrabold tabular-nums text-primary">{clp(totales.disponible)}</div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200">
+              <div className="h-full bg-primary" style={{ width: `${totales.pctUsada}%` }} />
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">{totales.pctUsada.toFixed(0)}% usada · {clp(totales.usada)}</div>
+          </div>
+          {(
+            [
+              ["critico", "Línea crítica", "≥ 90% usada"],
+              ["atencion", "En atención", "70% a 90% usada"],
+              ["ok", "Holgados", "< 70% usada"],
+            ] as const
+          ).map(([k, titulo, sub]) => {
+            const activo = filtro === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setFiltro(activo ? "todos" : k)}
+                aria-pressed={activo}
+                title={activo ? "Quitar filtro" : "Filtrar la tabla"}
+                className={`rounded-xl border bg-card p-3.5 text-left shadow-sm transition hover:shadow-md ${activo ? "border-primary ring-2 ring-primary/30" : "border-border"}`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <span className={`h-2 w-2 rounded-full ${ESTILO_ESTADO[k].punto}`} />
+                  {titulo}
+                </div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums text-primary">{totales.cuenta[k]}</div>
+                <div className="text-[11px] text-muted-foreground">{sub}</div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      <div className="relative max-w-md">
-        <input
-          type="search"
-          value={texto}
-          onChange={(e) => {
-            setTexto(e.target.value);
-            if (elegido) setElegido(null);
-          }}
-          placeholder="Buscar proveedor por nombre o RUT…"
-          aria-label="Buscar proveedor"
-          className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full max-w-md">
+          <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            type="search"
+            value={texto}
+            onChange={(e) => {
+              setTexto(e.target.value);
+              if (elegido) setElegido(null);
+            }}
+            placeholder="Buscar proveedor por nombre o RUT…"
+            aria-label="Buscar proveedor"
+            className="w-full rounded-lg border border-border bg-card py-2 pl-9 pr-3 text-sm shadow-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
         {elegido && (
           <button type="button" onClick={limpiarBusqueda} className="mt-1 text-xs font-semibold text-primary hover:underline">
             ✕ Quitar búsqueda y volver a los proveedores con línea
@@ -781,20 +858,52 @@ export default function GestionComercialProveedoresPanel() {
         {texto.trim().length >= 2 && !buscando && sugerencias.length === 0 && !elegido && !calculandoElegido && (
           <p className="mt-1 text-xs text-muted-foreground">Sin coincidencias en la lista de proveedores.</p>
         )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+            <span className={`h-2 w-2 rounded-full ${actualizando || cargando || !calculado ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
+            {calculado
+              ? `Calculado a las ${new Date(calculado).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}${actualizando ? " · actualizando…" : ""}`
+              : "Calculando desde Defontana…"}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void cargar(true);
+              for (const p of lista ?? []) void cargarConvenios(p.rut, true);
+            }}
+            disabled={cargando}
+            className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold shadow-sm hover:bg-muted disabled:opacity-60"
+          >
+            {cargando ? "Calculando…" : "↻ Recalcular"}
+          </button>
+        </div>
       </div>
+      {filtro !== "todos" && !elegido && (
+        <p className="text-xs text-muted-foreground">
+          Mostrando solo: <strong className="text-foreground">{ESTILO_ESTADO[filtro].etiqueta}</strong> ·{" "}
+          <button type="button" onClick={() => setFiltro("todos")} className="font-semibold text-primary hover:underline">
+            ✕ Ver todos
+          </button>
+        </p>
+      )}
       {calculandoElegido && <p className="text-xs text-muted-foreground">Calculando {calculandoElegido} desde Defontana… puede tardar unos segundos.</p>}
       {errorBusqueda && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{errorBusqueda}</p>}
 
       {error && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
 
-      {renderTabla(lista ?? [], false)}
+      {renderTabla(listaVista ?? [], false)}
 
-      <p className="text-xs text-muted-foreground">
+      <details className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground shadow-sm">
+        <summary className="cursor-pointer select-none font-semibold text-foreground">Cómo se calcula (reglas y notas)</summary>
+      <p className="mt-2 leading-relaxed">
         Línea disponible = línea pactada − facturas pendientes de pago − cheques por pagar − tarjeta de crédito por pagar + anticipos a proveedores (cuenta 1.1.1040.50.02, saldo sin aplicar del año en curso) (cheques ya emitidos y aún no
         cobrados, como en el informe por análisis de la cuenta Cheques por pagar). Las OCs sin consumir se muestran como
         información y no se descuentan. Regla de los cheques: se cuentan los emitidos y no cobrados (restando los EGRESO de cobro); un cheque vencido hace más de 30 días se da por cobrado y no se cuenta. Esta regla es provisoria: hay que cotejarla con el informe por análisis de contabilidad. La línea pactada se edita desde las estadísticas comerciales (ícono de gráfico junto a las OC); el resto sale de
         Defontana. Convenios especiales: cada OC elegida se muestra aparte, con su monto como línea pactada y lo que se debe por sus facturas y anticipos. Un cheque o cuota de tarjeta paga varias facturas a la vez, así que se reparte en proporción a lo que cada factura aportó al comprobante de pago.
       </p>
+      </details>
       {estadisticas && (
         <EstadisticasProveedor
           nombre={estadisticas.nombre}
