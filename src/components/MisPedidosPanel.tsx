@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ChatPedido, { InsigniaChat, useChatNoLeidos } from "@/components/ChatPedido";
 import CorreoFaltante from "@/components/CorreoFaltante";
 import ReportarCorreo from "@/components/ReportarCorreo";
@@ -48,6 +48,20 @@ type Pedido = {
 
 type Estado = "pendiente" | "parcial" | "completo" | "cerrado" | "anulado";
 type Orden = "recientes" | "antiguos" | "entrega" | "urgentes";
+type Agrupar = "" | "centro" | "semana" | "solicitante";
+/** Vistas especiales: pedidos que llegaron completos a bodega pero no se han retirado, o sin avance. */
+type Extra = "" | "retirar" | "sinavance";
+
+/** Palabras del buscador que se aplican como filtro en vez de buscarse como texto. */
+const PALABRAS_FILTRO: Record<string, "urg" | "atr" | "ret"> = {
+  urgente: "urg",
+  urgentes: "urg",
+  atrasado: "atr",
+  atrasados: "atr",
+  listo: "ret",
+  listos: "ret",
+  retirar: "ret",
+};
 
 const ESTADOS: Record<Estado, { label: string; chip: string }> = {
   pendiente: { label: "Pendiente", chip: "bg-warning-surface text-warning" },
@@ -187,6 +201,86 @@ function estaAtrasado(p: Pedido, hoy: string): boolean {
     /^\d{4}-\d{2}-\d{2}$/.test(p.fechaEntrega) &&
     p.fechaEntrega < hoy
   );
+}
+
+/** Llegó todo a bodega pero falta entregarlo al solicitante: está listo para retirar. */
+function listoParaRetirar(p: Pedido): boolean {
+  const e = estadoDe(p);
+  if (e === "cerrado" || e === "anulado") return false;
+  const vig = p.items.filter((it) => !it.anulado);
+  return (
+    vig.length > 0 &&
+    vig.every((it) => it.cantidadRecibida !== null && it.cantidadRecibida >= it.cantidad) &&
+    vig.some((it) => !it.fechaEntregaSolicitante)
+  );
+}
+
+/** N° de las OC (sin repetir) de los artículos vigentes del pedido. */
+function ocsDe(p: Pedido): string[] {
+  return [...new Set(p.items.filter((it) => !it.anulado && it.ocAsociada).map((it) => it.ocAsociada as string))];
+}
+
+/** Pastillas con las OC del pedido; con muchas, muestra las primeras y un «+N». */
+function ChipsOC({ p, max = 4 }: { p: Pedido; max?: number }) {
+  const ocs = ocsDe(p);
+  const e = estadoDe(p);
+  if (ocs.length === 0) {
+    return e === "pendiente" || e === "parcial" ? (
+      <span className="rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+        Sin OC aún
+      </span>
+    ) : null;
+  }
+  return (
+    <>
+      {ocs.slice(0, max).map((n) => (
+        <span
+          key={n}
+          title={`Orden de compra ${n}`}
+          className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-accent"
+        >
+          OC {n}
+        </span>
+      ))}
+      {ocs.length > max && (
+        <span
+          title={ocs.slice(max).map((n) => `OC ${n}`).join(", ")}
+          className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground"
+        >
+          +{ocs.length - max}
+        </span>
+      )}
+    </>
+  );
+}
+
+const DIAS_SIN_AVANCE = 7;
+
+/** Pendiente hace una semana o más, sin ninguna OC y sin nada recibido. */
+function sinAvance(p: Pedido, hoy: string): boolean {
+  if (estadoDe(p) !== "pendiente" || !/^\d{4}-\d{2}-\d{2}/.test(p.fecha)) return false;
+  return (
+    difDias(p.fecha.slice(0, 10), hoy) >= DIAS_SIN_AVANCE &&
+    !p.items.some((it) => !it.anulado && it.ocAsociada)
+  );
+}
+
+function grupoDe(p: Pedido, modo: Agrupar): { clave: string; label: string } {
+  if (modo === "centro") {
+    const c = p.centroNegocio || p.centroCodigo || "Sin centro";
+    return { clave: c, label: c };
+  }
+  if (modo === "solicitante") {
+    const c = p.solicitante || "Sin solicitante";
+    return { clave: c, label: c };
+  }
+  const d = new Date(p.fecha);
+  if (Number.isNaN(d.getTime())) return { clave: "?", label: "Sin fecha" };
+  const lunes = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  return {
+    clave: lunes.toISOString().slice(0, 10),
+    label: `Semana del ${lunes.toLocaleDateString("es-CL", { day: "numeric", month: "long" })}`,
+  };
 }
 
 /** Clave de sessionStorage con la que se pasa un pedido a Enviar Pedido. */
@@ -714,7 +808,10 @@ function PanelPedido({
               <p className="mt-0.5 truncate text-sm font-semibold text-card-foreground">
                 {p.centroNegocio || p.centroCodigo || "—"}
               </p>
-              <p className="text-xs text-muted-foreground">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <ChipsOC p={p} max={8} />
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
                 {p.solicitante || "—"}
                 {rel && <span className={`ml-2 ${rel.clase}`}>· {rel.texto}</span>}
               </p>
@@ -810,6 +907,9 @@ export default function MisPedidosPanel() {
   const [guardandoEt, setGuardandoEt] = useState(false);
   const [errorEt, setErrorEt] = useState<string | null>(null);
   const [orden, setOrden] = useState<Orden>("recientes");
+  const [agrupar, setAgrupar] = useState<Agrupar>("");
+  const [extra, setExtra] = useState<Extra>("");
+  const refBusqueda = useRef<HTMLInputElement>(null);
   const [visibles, setVisibles] = useState(POR_PAGINA);
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const [noLeidos, refrescarNoLeidos] = useChatNoLeidos();
@@ -883,6 +983,19 @@ export default function MisPedidosPanel() {
       });
   }, [detalleId, pedidos]);
 
+  // «/» enfoca el buscador (salvo que ya se esté escribiendo en un campo).
+  useEffect(() => {
+    const alTeclear = (ev: KeyboardEvent) => {
+      const t = ev.target as HTMLElement | null;
+      if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      ev.preventDefault();
+      refBusqueda.current?.focus();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, []);
+
   function actualizar() {
     setCargando(true);
     setVersion((v) => v + 1);
@@ -904,10 +1017,22 @@ export default function MisPedidosPanel() {
     };
   }, [pedidos]);
 
+  // Palabras como «urgentes» o «atrasados» se aplican como filtro; el resto se busca como texto.
+  const busquedaParseada = useMemo(() => {
+    const kw = new Set<"urg" | "atr" | "ret">();
+    const resto: string[] = [];
+    for (const t of normaliza(busqueda.trim()).split(/\s+/).filter(Boolean)) {
+      const k = PALABRAS_FILTRO[t];
+      if (k) kw.add(k);
+      else resto.push(t);
+    }
+    return { texto: resto.join(" "), kw };
+  }, [busqueda]);
+
   // Pedidos que pasan todos los filtros salvo la vista (estado): sobre ellos
   // se calculan los conteos de cada tarjeta.
   const base = useMemo(() => {
-    const q = normaliza(busqueda.trim());
+    const q = busquedaParseada.texto;
     return pedidos.filter((p) => {
       if (fSolicitante && p.solicitante !== fSolicitante) return false;
       if (fCentro && (p.centroNegocio || p.centroCodigo) !== fCentro)
@@ -932,7 +1057,7 @@ export default function MisPedidosPanel() {
       }
       return true;
     });
-  }, [pedidos, busqueda, fSolicitante, fCentro, fEtiqueta, desde, hasta]);
+  }, [pedidos, busquedaParseada, fSolicitante, fCentro, fEtiqueta, desde, hasta]);
 
   const conteo = useMemo(() => {
     const c: Record<Estado | "atrasados" | "urgentes", number> = {
@@ -955,12 +1080,14 @@ export default function MisPedidosPanel() {
   const lista = useMemo(() => {
     const filtrada = base.filter((p) => {
       if (estadosSel.size > 0 && !estadosSel.has(estadoDe(p))) return false;
-      if (soloUrgentes && !esUrgenteAbierto(p)) return false;
-      if (soloAtrasados && !estaAtrasado(p, hoy)) return false;
+      if ((soloUrgentes || busquedaParseada.kw.has("urg")) && !esUrgenteAbierto(p)) return false;
+      if ((soloAtrasados || busquedaParseada.kw.has("atr")) && !estaAtrasado(p, hoy)) return false;
+      if ((extra === "retirar" || busquedaParseada.kw.has("ret")) && !listoParaRetirar(p)) return false;
+      if (extra === "sinavance" && !sinAvance(p, hoy)) return false;
       return true;
     });
     const porFecha = (a: Pedido, b: Pedido) => b.fecha.localeCompare(a.fecha);
-    return filtrada.sort((a, b) => {
+    const ordenada = filtrada.sort((a, b) => {
       if (orden === "antiguos") return -porFecha(a, b);
       if (orden === "entrega") {
         // Sin fecha de entrega al final.
@@ -972,7 +1099,27 @@ export default function MisPedidosPanel() {
         return Number(esUrgenteAbierto(b)) - Number(esUrgenteAbierto(a)) || porFecha(a, b);
       return porFecha(a, b);
     });
-  }, [base, estadosSel, soloUrgentes, soloAtrasados, orden, hoy]);
+    if (!agrupar) return ordenada;
+    // Agrupa conservando el orden elegido dentro de cada grupo y entre grupos.
+    const grupos = new Map<string, Pedido[]>();
+    for (const p of ordenada) {
+      const k = grupoDe(p, agrupar).clave;
+      grupos.set(k, [...(grupos.get(k) ?? []), p]);
+    }
+    return [...grupos.values()].flat();
+  }, [base, estadosSel, soloUrgentes, soloAtrasados, extra, agrupar, busquedaParseada, orden, hoy]);
+
+  const conteoGrupos = useMemo(() => {
+    const c = new Map<string, number>();
+    if (agrupar) for (const p of lista) {
+      const k = grupoDe(p, agrupar).clave;
+      c.set(k, (c.get(k) ?? 0) + 1);
+    }
+    return c;
+  }, [lista, agrupar]);
+
+  const nRetirar = useMemo(() => base.filter(listoParaRetirar).length, [base]);
+  const nSinAvance = useMemo(() => base.filter((p) => sinAvance(p, hoy)).length, [base, hoy]);
 
   // Filtros del panel plegable (el contador del botón «Filtros»).
   const nFiltrosExtra = [fSolicitante, fCentro, fEtiqueta].filter(Boolean).length +
@@ -984,10 +1131,78 @@ export default function MisPedidosPanel() {
     !estadosPorDefecto ||
     soloUrgentes ||
     soloAtrasados ||
+    extra !== "" ||
     busqueda !== "" ||
     nFiltrosExtra > 0;
 
+  const vistas: { id: string; label: string; n: number | null; activa: boolean; aplicar: () => void; tono?: string }[] = [
+    {
+      id: "atender",
+      label: "Por atender",
+      n: conteo.pendiente + conteo.parcial,
+      activa: estadosPorDefecto && !soloUrgentes && !soloAtrasados && !extra,
+      aplicar: () => {
+        setEstadosSel(new Set(ESTADOS_POR_ATENDER));
+        setSoloUrgentes(false);
+        setSoloAtrasados(false);
+        setExtra("");
+      },
+    },
+    {
+      id: "atrasados",
+      label: "Atrasados",
+      n: conteo.atrasados,
+      tono: "text-destructive",
+      activa: soloAtrasados && estadosPorDefecto && !soloUrgentes && !extra,
+      aplicar: () => {
+        setEstadosSel(new Set(ESTADOS_POR_ATENDER));
+        setSoloUrgentes(false);
+        setSoloAtrasados(true);
+        setExtra("");
+      },
+    },
+    {
+      id: "retirar",
+      label: "Listos para retirar",
+      n: nRetirar,
+      tono: "text-success",
+      activa: extra === "retirar",
+      aplicar: () => {
+        setEstadosSel(new Set());
+        setSoloUrgentes(false);
+        setSoloAtrasados(false);
+        setExtra("retirar");
+      },
+    },
+    {
+      id: "sinavance",
+      label: `Sin avance (${DIAS_SIN_AVANCE}+ días)`,
+      n: nSinAvance,
+      tono: "text-warning",
+      activa: extra === "sinavance",
+      aplicar: () => {
+        setEstadosSel(new Set());
+        setSoloUrgentes(false);
+        setSoloAtrasados(false);
+        setExtra("sinavance");
+      },
+    },
+    {
+      id: "todos",
+      label: "Todos",
+      n: base.length,
+      activa: estadosSel.size === 0 && !soloUrgentes && !soloAtrasados && !extra,
+      aplicar: () => {
+        setEstadosSel(new Set());
+        setSoloUrgentes(false);
+        setSoloAtrasados(false);
+        setExtra("");
+      },
+    },
+  ];
+
   function alternarEstado(e: Estado) {
+    setExtra("");
     setEstadosSel((prev) => {
       const sig = new Set(prev);
       if (sig.has(e)) sig.delete(e);
@@ -1001,6 +1216,7 @@ export default function MisPedidosPanel() {
     setEstadosSel(new Set(ESTADOS_POR_ATENDER));
     setSoloUrgentes(false);
     setSoloAtrasados(false);
+    setExtra("");
     setBusqueda("");
     setFSolicitante("");
     setFCentro("");
@@ -1157,6 +1373,7 @@ export default function MisPedidosPanel() {
                 aria-pressed={a.activo}
                 onClick={() => {
                   a.alternar();
+                  setExtra("");
                   setVisibles(POR_PAGINA);
                 }}
                 className={`${chipClase(a.activo)} border-t-destructive min-w-[112px]`}
@@ -1172,19 +1389,67 @@ export default function MisPedidosPanel() {
             ))}
         </div>
 
+        <div role="tablist" aria-label="Vistas rápidas" className="flex gap-1.5 overflow-x-auto pb-1">
+          {vistas.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={v.activa}
+              onClick={() => {
+                v.aplicar();
+                setVisibles(POR_PAGINA);
+              }}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                v.activa
+                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                  : "border-border bg-card text-secondary hover:bg-muted"
+              }`}
+            >
+              {v.label}
+              {v.n !== null && (
+                <span
+                  className={`rounded-full px-1.5 py-px text-[11px] tabular-nums ${
+                    v.activa ? "bg-white/20 text-white" : `bg-muted ${v.tono ?? "text-muted-foreground"}`
+                  }`}
+                >
+                  {v.n}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
           <label className="min-w-[220px] flex-1">
             <span className={labelClass}>Buscar</span>
             <input
+              ref={refBusqueda}
               type="search"
               className={fieldClass}
-              placeholder="Folio, solicitante, artículo, centro…"
+              placeholder="Folio, solicitante, artículo… (prueba «urgentes» o «atrasados»; atajo: /)"
               value={busqueda}
               onChange={(e) => {
                 setBusqueda(e.target.value);
                 setVisibles(POR_PAGINA);
               }}
             />
+          </label>
+          <label className="w-full sm:w-44">
+            <span className={labelClass}>Agrupar por</span>
+            <select
+              className={fieldClass}
+              value={agrupar}
+              onChange={(e) => {
+                setAgrupar(e.target.value as Agrupar);
+                setVisibles(POR_PAGINA);
+              }}
+            >
+              <option value="">Sin agrupar</option>
+              <option value="semana">Semana</option>
+              <option value="centro">Centro</option>
+              <option value="solicitante">Solicitante</option>
+            </select>
           </label>
           <label className="w-full sm:w-64">
             <span className={labelClass}>Ordenar por</span>
@@ -1379,6 +1644,36 @@ export default function MisPedidosPanel() {
           </span>
         </div>
       )}
+      {!cargando && !error && (busquedaParseada.kw.size > 0 || (!extra && (nRetirar > 0 || nSinAvance > 0))) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {busquedaParseada.kw.size > 0 && (
+            <span className="rounded-full bg-accent/10 px-3 py-1 font-semibold text-accent">
+              Filtrando por:{" "}
+              {[...busquedaParseada.kw]
+                .map((k) => (k === "urg" ? "urgentes" : k === "atr" ? "atrasados" : "listos para retirar"))
+                .join(" + ")}
+            </span>
+          )}
+          {!extra && nRetirar > 0 && (
+            <button
+              type="button"
+              onClick={() => vistas.find((v) => v.id === "retirar")?.aplicar()}
+              className="rounded-full border border-success/30 bg-success-surface px-3 py-1 font-bold text-success hover:brightness-95"
+            >
+              📦 {nRetirar} {nRetirar === 1 ? "pedido listo" : "pedidos listos"} para retirar →
+            </button>
+          )}
+          {!extra && nSinAvance > 0 && (
+            <button
+              type="button"
+              onClick={() => vistas.find((v) => v.id === "sinavance")?.aplicar()}
+              className="rounded-full border border-warning/30 bg-warning-surface px-3 py-1 font-bold text-warning hover:brightness-95"
+            >
+              ⏳ {nSinAvance} sin avance hace {DIAS_SIN_AVANCE}+ días →
+            </button>
+          )}
+        </div>
+      )}
       {!cargando && !error && lista.length === 0 && (
         <p className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
           {pedidos.length === 0
@@ -1388,7 +1683,7 @@ export default function MisPedidosPanel() {
       )}
 
       <ul className="space-y-2">
-        {mostrados.map((p) => {
+        {mostrados.map((p, idx) => {
           const e = estadoDe(p);
           const estado = ESTADOS[e];
           const recibidos = p.items.filter(
@@ -1401,9 +1696,20 @@ export default function MisPedidosPanel() {
           const tarde = estaAtrasado(p, hoy);
           const rel = relativoEntrega(p, e, hoy);
           const sel = detalleId === p.pedidoId;
+          const g = agrupar ? grupoDe(p, agrupar) : null;
+          const cabecera = g && (idx === 0 || grupoDe(mostrados[idx - 1], agrupar).clave !== g.clave);
           return (
+            <Fragment key={p.pedidoId}>
+              {g && cabecera && (
+                <li className="flex items-center gap-2 pt-3 text-xs font-extrabold uppercase tracking-wide text-primary first:pt-0">
+                  <span aria-hidden className="h-4 w-1 rounded-full bg-brand" />
+                  {g.label}
+                  <span className="rounded-full bg-muted px-2 py-px text-[11px] font-bold text-muted-foreground">
+                    {conteoGrupos.get(g.clave) ?? 0}
+                  </span>
+                </li>
+              )}
             <li
-              key={p.pedidoId}
               className={`rounded-xl border border-l-[6px] bg-card shadow-sm transition-all hover:-translate-y-px hover:shadow-md ${
                 tarde ? "border-l-destructive" : FRANJA[e]
               } ${sel ? "border-brand ring-2 ring-brand" : tarde ? "border-destructive/40" : "border-border"}`}
@@ -1423,15 +1729,24 @@ export default function MisPedidosPanel() {
                   aria-haspopup="dialog"
                   onClick={() => setDetalleId(p.pedidoId)}
                   title="Ver el detalle del pedido"
-                  className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 px-3 py-3 text-left lg:grid-cols-[minmax(0,210px)_minmax(0,1.5fr)_170px_minmax(0,170px)_20px]"
+                  className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 px-3 py-3 text-left lg:grid-cols-[210px_minmax(0,1fr)_auto_160px_200px_20px]"
                 >
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 lg:col-span-1">
                     <span className="text-base font-extrabold text-primary">{p.pedidoId}</span>
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${estado.chip}`}>
                       {estado.label}
                     </span>
                   </span>
-                  <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="col-span-2 min-w-0 lg:col-span-1">
+                    <span className="block truncate text-sm font-bold text-card-foreground">
+                      {p.centroNegocio || p.centroCodigo || "—"}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {p.solicitante || "—"}
+                    </span>
+                  </span>
+                  <span className="col-span-2 flex flex-wrap items-center gap-1.5 lg:col-span-1 lg:justify-end">
+                    <ChipsOC p={p} />
                     {muestraEtiquetaUrgente(p) && (
                       <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-brand-foreground">
                         ⚡ Urgente
@@ -1443,14 +1758,6 @@ export default function MisPedidosPanel() {
                       </span>
                     )}
                     <InsigniaChat cantidad={noLeidos[p.pedidoId] ?? 0} />
-                  </span>
-                  <span className="col-span-2 min-w-0 lg:col-span-1 lg:col-start-2 lg:row-start-1">
-                    <span className="block truncate text-sm font-bold text-card-foreground">
-                      {p.centroNegocio || p.centroCodigo || "—"}
-                    </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {p.solicitante || "—"}
-                    </span>
                   </span>
                   <span className="col-span-2 text-xs lg:col-span-1">
                     {rel ? (
@@ -1472,7 +1779,7 @@ export default function MisPedidosPanel() {
                         {recibidos} de {vigentes.length}
                       </span>
                     </span>
-                    <span className="block text-[11px] text-muted-foreground">artículos recibidos</span>
+                    <span className="block whitespace-nowrap text-[11px] text-muted-foreground">artículos recibidos</span>
                   </span>
                   <span aria-hidden className="hidden text-lg text-muted-foreground lg:block">›</span>
                 </button>
@@ -1491,6 +1798,7 @@ export default function MisPedidosPanel() {
                 </div>
               )}
             </li>
+            </Fragment>
           );
         })}
       </ul>
