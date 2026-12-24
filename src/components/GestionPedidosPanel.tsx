@@ -7564,16 +7564,6 @@ function Detalle({
                       }`}
                     >
                       <span>
-                        Proveedor:{" "}
-                        <span className={dato}>
-                          {infoOC
-                            ? infoOC.proveedor
-                            : infoOC === null
-                              ? "No encontrado"
-                              : "Consultando…"}
-                        </span>
-                      </span>
-                      <span>
                         OC:{" "}
                         <button
                           type="button"
@@ -7607,6 +7597,16 @@ function Detalle({
                         >
                           Quitar
                         </button>
+                      </span>
+                      <span>
+                        Proveedor:{" "}
+                        <span className={dato}>
+                          {infoOC
+                            ? infoOC.proveedor
+                            : infoOC === null
+                              ? "No encontrado"
+                              : "Consultando…"}
+                        </span>
                       </span>
                       {infoOC?.fecha && (
                         <span>

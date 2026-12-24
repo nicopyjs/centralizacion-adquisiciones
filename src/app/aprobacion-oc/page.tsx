@@ -1,4 +1,5 @@
 import AprobacionOCPanel from "@/components/AprobacionOCPanel";
+import OCAnuladas from "@/components/OCAnuladas";
 import TodasLasConsultas from "@/components/TodasLasConsultas";
 
 export const metadata = {
@@ -18,6 +19,7 @@ export default function AprobacionOCPage() {
         </p>
       </header>
       <AprobacionOCPanel />
+      <OCAnuladas />
       <TodasLasConsultas />
     </div>
   );
