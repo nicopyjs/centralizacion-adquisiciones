@@ -62,13 +62,47 @@ const POR_PAGINA = 40;
 /** Lo que el supervisor tiene que revisar: la vista con la que se abre el panel. */
 const ESTADOS_POR_ATENDER: Estado[] = ["pendiente", "parcial"];
 
-const TABS_ESTADO: { id: Estado; label: string; tono: string }[] = [
-  { id: "pendiente", label: "Pendientes", tono: "text-warning" },
-  { id: "parcial", label: "Parciales", tono: "text-accent" },
-  { id: "completo", label: "Completos", tono: "text-success" },
-  { id: "cerrado", label: "Cerrados", tono: "text-secondary" },
-  { id: "anulado", label: "Anulados", tono: "text-secondary" },
+const TABS_ESTADO: { id: Estado; label: string; tono: string; barra: string }[] = [
+  { id: "pendiente", label: "Pendientes", tono: "text-warning", barra: "border-t-warning" },
+  { id: "parcial", label: "Parciales", tono: "text-accent", barra: "border-t-accent" },
+  { id: "completo", label: "Completos", tono: "text-success", barra: "border-t-success" },
+  { id: "cerrado", label: "Cerrados", tono: "text-secondary", barra: "border-t-secondary" },
+  { id: "anulado", label: "Anulados", tono: "text-secondary", barra: "border-t-secondary" },
 ];
+
+/** Franja de color a la izquierda de cada fila: de un vistazo, qué pide atención. */
+const FRANJA: Record<Estado, string> = {
+  pendiente: "border-l-warning",
+  parcial: "border-l-accent",
+  completo: "border-l-success",
+  cerrado: "border-l-secondary/50",
+  anulado: "border-l-destructive/40",
+};
+const BARRA_AVANCE: Record<Estado, string> = {
+  pendiente: "bg-warning",
+  parcial: "bg-accent",
+  completo: "bg-success",
+  cerrado: "bg-secondary/60",
+  anulado: "bg-destructive/50",
+};
+
+function difDias(desde: string, hasta: string): number {
+  return Math.round(
+    (new Date(`${hasta}T00:00:00`).getTime() - new Date(`${desde}T00:00:00`).getTime()) / 864e5
+  );
+}
+
+/** «En 13 días» / «Atrasado 3 días» para la entrega pedida de un pedido abierto. */
+function relativoEntrega(p: Pedido, e: Estado, hoy: string): { texto: string; clase: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.fechaEntrega)) return null;
+  if (e !== "pendiente" && e !== "parcial") return null;
+  const d = difDias(hoy, p.fechaEntrega);
+  const plural = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
+  if (d < 0) return { texto: `Atrasado ${plural(-d)}`, clase: "text-destructive font-bold" };
+  if (d === 0) return { texto: "Entrega hoy", clase: "text-warning font-bold" };
+  if (d <= 3) return { texto: `Entrega en ${plural(d)}`, clase: "text-warning font-semibold" };
+  return { texto: `Entrega en ${plural(d)}`, clase: "text-muted-foreground" };
+}
 
 function sumaDias(ymd: string, dias: number): string {
   const d = new Date(`${ymd}T00:00:00`);
@@ -505,6 +539,251 @@ function Dato({
   );
 }
 
+const maxFecha = (v: string[]) => v.reduce((a, b) => (b > a ? b : a), "");
+
+/** Recorrido del pedido: pedido → OC → bodega → entregado, con los días entre cada paso. */
+function LineaTiempo({ p, ocs }: { p: Pedido; ocs: Record<string, InfoOC | null> }) {
+  const vig = p.items.filter((it) => !it.anulado);
+  const total = vig.length;
+  const fechaOC = (it: PedidoItem) => (it.ocAsociada ? (ocs[it.ocAsociada]?.fecha ?? "") : "");
+  const conOC = vig.filter((it) => it.ocAsociada).length;
+  const ocFechas = vig.map(fechaOC).filter(Boolean);
+  const bod = vig.map((it) => it.fechaRecepcionBodega).filter(Boolean);
+  const ent = vig.map((it) => it.fechaEntregaSolicitante).filter(Boolean);
+  const cargandoOC = vig.some((it) => it.ocAsociada && ocs[it.ocAsociada] === undefined);
+  const ymd = (s: string) => s.slice(0, 10);
+
+  type Paso = { label: string; fecha: string | null; parcial?: string };
+  const pasos: Paso[] = [
+    { label: "Pedido", fecha: ymd(p.fecha) },
+    {
+      label: "OC emitida",
+      fecha: total > 0 && conOC === total && ocFechas.length === total ? maxFecha(ocFechas) : null,
+      parcial: cargandoOC ? "consultando…" : conOC > 0 ? `${conOC} de ${total} con OC` : undefined,
+    },
+    {
+      label: "En bodega",
+      fecha: total > 0 && bod.length === total ? maxFecha(bod) : null,
+      parcial: bod.length > 0 ? `${bod.length} de ${total} artículos` : undefined,
+    },
+    {
+      label: "Entregado",
+      fecha: total > 0 && ent.length === total ? maxFecha(ent) : null,
+      parcial: ent.length > 0 ? `${ent.length} de ${total} artículos` : undefined,
+    },
+  ];
+  let ultima = ymd(p.fecha);
+  return (
+    <ol className="grid grid-cols-4 gap-1">
+      {pasos.map((x, i) => {
+        const hecho = !!x.fecha;
+        const dd = hecho && i > 0 && /^\d{4}-\d{2}-\d{2}$/.test(x.fecha!) ? difDias(ultima, x.fecha!) : null;
+        if (hecho) ultima = x.fecha!;
+        return (
+          <li key={x.label} className="relative text-center">
+            {i > 0 && (
+              <span
+                aria-hidden
+                className={`absolute right-1/2 top-3.5 h-0.5 w-full ${hecho ? "bg-success" : "bg-border"}`}
+              />
+            )}
+            <span
+              className={`relative mx-auto grid h-7 w-7 place-items-center rounded-full border-2 text-xs font-extrabold ${
+                hecho
+                  ? "border-success bg-success text-white"
+                  : x.parcial
+                    ? "border-accent bg-card text-accent"
+                    : "border-border bg-card text-muted-foreground"
+              }`}
+            >
+              {hecho ? "✓" : x.parcial ? "◐" : i + 1}
+            </span>
+            <span className="mt-1 block text-xs font-bold text-primary">{x.label}</span>
+            <span className="block text-[11px] text-muted-foreground">
+              {hecho ? formatFecha(x.fecha!) : (x.parcial ?? "pendiente")}
+            </span>
+            {dd !== null && dd >= 0 && (
+              <span className="block text-[11px] font-semibold text-accent">
+                +{dd} {dd === 1 ? "día" : "días"}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Detalle del pedido en un panel lateral; ↑ ↓ cambian de pedido y Esc lo cierra. */
+function PanelPedido({
+  p,
+  posicion,
+  onAnterior,
+  onSiguiente,
+  onCerrar,
+  ocs,
+  hoy,
+  noLeidos,
+  onActividad,
+  sugerencias,
+  guardandoEt,
+  onAplicar,
+  onRepetir,
+}: {
+  p: Pedido;
+  posicion: { n: number; total: number } | null;
+  onAnterior?: () => void;
+  onSiguiente?: () => void;
+  onCerrar: () => void;
+  ocs: Record<string, InfoOC | null>;
+  hoy: string;
+  noLeidos: number;
+  onActividad: () => void;
+  sugerencias: string[];
+  guardandoEt: boolean;
+  onAplicar: (agregar: string[], quitar: string[]) => Promise<boolean>;
+  onRepetir: () => void;
+}) {
+  const refCuerpo = useRef<HTMLDivElement>(null);
+  const refNav = useRef({ onAnterior, onSiguiente, onCerrar });
+  useEffect(() => {
+    refNav.current = { onAnterior, onSiguiente, onCerrar };
+  });
+
+  useEffect(() => {
+    const alTeclear = (ev: KeyboardEvent) => {
+      const t = ev.target as HTMLElement | null;
+      const escribiendo = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+      if (ev.key === "Escape") refNav.current.onCerrar();
+      else if (!escribiendo && ev.key === "ArrowDown") {
+        ev.preventDefault();
+        refNav.current.onSiguiente?.();
+      } else if (!escribiendo && ev.key === "ArrowUp") {
+        ev.preventDefault();
+        refNav.current.onAnterior?.();
+      }
+    };
+    window.addEventListener("keydown", alTeclear);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", alTeclear);
+      document.body.style.overflow = overflow;
+    };
+  }, []);
+
+  // Al cambiar de pedido, vuelve arriba.
+  useEffect(() => {
+    refCuerpo.current?.scrollTo({ top: 0 });
+  }, [p.pedidoId]);
+
+  const e = estadoDe(p);
+  const estado = ESTADOS[e];
+  const tarde = estaAtrasado(p, hoy);
+  const rel = relativoEntrega(p, e, hoy);
+  const vigentes = p.items.filter((it) => !it.anulado);
+  const recibidos = p.items.filter((it) => estadoLinea(it) === "completo").length;
+  const pct = vigentes.length ? Math.round((recibidos / vigentes.length) * 100) : 0;
+  const navBtn =
+    "grid h-8 w-8 place-items-center rounded-lg border border-border bg-card text-sm font-bold text-secondary hover:bg-muted disabled:opacity-30";
+
+  return (
+    <div className="fixed inset-0 z-[60] flex justify-end bg-primary/40 backdrop-blur-[1px]" onClick={onCerrar}>
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Pedido ${p.pedidoId}`}
+        onClick={(ev) => ev.stopPropagation()}
+        className={`flex h-full w-full max-w-3xl flex-col border-l-8 bg-background shadow-2xl ${
+          tarde ? "border-l-destructive" : FRANJA[e]
+        }`}
+      >
+        <header className="border-b border-border bg-card px-4 py-3 sm:px-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-extrabold tracking-tight text-primary">{p.pedidoId}</h2>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${estado.chip}`}>{estado.label}</span>
+                {muestraEtiquetaUrgente(p) && (
+                  <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-brand-foreground">⚡ Urgente</span>
+                )}
+                {tarde && (
+                  <span className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive-foreground">Atrasado</span>
+                )}
+              </div>
+              <p className="mt-0.5 truncate text-sm font-semibold text-card-foreground">
+                {p.centroNegocio || p.centroCodigo || "—"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {p.solicitante || "—"}
+                {rel && <span className={`ml-2 ${rel.clase}`}>· {rel.texto}</span>}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {posicion && (
+                <span className="mr-1 hidden text-[11px] text-muted-foreground sm:inline">
+                  {posicion.n} de {posicion.total}
+                </span>
+              )}
+              <button type="button" onClick={onAnterior} disabled={!onAnterior} className={navBtn} title="Pedido anterior (↑)" aria-label="Pedido anterior">
+                ↑
+              </button>
+              <button type="button" onClick={onSiguiente} disabled={!onSiguiente} className={navBtn} title="Pedido siguiente (↓)" aria-label="Pedido siguiente">
+                ↓
+              </button>
+              <button type="button" onClick={onCerrar} className={navBtn} title="Cerrar (Esc)" aria-label="Cerrar">
+                ✕
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-card-foreground">
+            <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted">
+              <span className={`block h-full rounded-full ${BARRA_AVANCE[e]}`} style={{ width: `${pct}%` }} />
+            </span>
+            <span className="tabular-nums">
+              {recibidos} de {vigentes.length} artículos recibidos
+            </span>
+          </div>
+        </header>
+
+        <div ref={refCuerpo} className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
+            <LineaTiempo p={p} ocs={ocs} />
+          </section>
+
+          <dl className="grid gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid-cols-2">
+            <Dato label="Pedido hecho">{formatFecha(p.fecha)}</Dato>
+            <Dato label="Entrega solicitada">{formatFecha(p.fechaEntrega)}</Dato>
+            <Dato label="Despacho">{p.despacho || "—"}</Dato>
+            <Dato label="Comentario">{p.comentario || "—"}</Dato>
+            {p.motivoEstado && <Dato label="Motivo del estado">{p.motivoEstado}</Dato>}
+          </dl>
+
+          {p.sinCorreo && <CorreoFaltante folio={p.pedidoId} />}
+
+          <Articulos items={p.items} ocs={ocs} />
+
+          <EditorEtiquetas pedido={p} sugerencias={sugerencias} guardando={guardandoEt} onAplicar={onAplicar} />
+
+          <ChatPedido folio={p.pedidoId} rol="solicitante" sinLeer={noLeidos} onActividad={onActividad} />
+
+          <div className="flex flex-wrap items-start gap-x-2 pb-4">
+            <button
+              type="button"
+              onClick={onRepetir}
+              title="Copia este pedido en Enviar Pedido para ajustarlo y enviarlo."
+              className="mt-2 inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted"
+            >
+              Repetir pedido
+            </button>
+            <ReportarCorreo folio={p.pedidoId} />
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
 export default function MisPedidosPanel() {
   const router = useRouter();
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
@@ -532,7 +811,7 @@ export default function MisPedidosPanel() {
   const [errorEt, setErrorEt] = useState<string | null>(null);
   const [orden, setOrden] = useState<Orden>("recientes");
   const [visibles, setVisibles] = useState(POR_PAGINA);
-  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const [detalleId, setDetalleId] = useState<string | null>(null);
   const [noLeidos, refrescarNoLeidos] = useChatNoLeidos();
   // Estado de las OC de los pedidos abiertos (undefined = aún no se pide, null = no disponible).
   const [ocInfos, setOcInfos] = useState<Record<string, InfoOC | null>>({});
@@ -577,7 +856,7 @@ export default function MisPedidosPanel() {
   useEffect(() => {
     const nuevas = new Set<string>();
     for (const p of pedidos) {
-      if (!abiertos.has(p.pedidoId)) continue;
+      if (p.pedidoId !== detalleId) continue;
       for (const it of p.items) {
         if (it.ocAsociada && !ocPedidas.current.has(it.ocAsociada)) nuevas.add(it.ocAsociada);
       }
@@ -602,7 +881,7 @@ export default function MisPedidosPanel() {
           return sig;
         });
       });
-  }, [abiertos, pedidos]);
+  }, [detalleId, pedidos]);
 
   function actualizar() {
     setCargando(true);
@@ -797,25 +1076,23 @@ export default function MisPedidosPanel() {
     }
   }
 
-  function alternar(id: string) {
-    setAbiertos((prev) => {
-      const sig = new Set(prev);
-      if (sig.has(id)) sig.delete(id);
-      else sig.add(id);
-      return sig;
-    });
-  }
-
   const mostrados = lista.slice(0, visibles);
-  const todosAbiertos =
-    mostrados.length > 0 && mostrados.every((p) => abiertos.has(p.pedidoId));
+  const idxDetalle = detalleId ? lista.findIndex((p) => p.pedidoId === detalleId) : -1;
+  const pedidoDetalle = detalleId ? (pedidos.find((p) => p.pedidoId === detalleId) ?? null) : null;
+  const irA = (delta: number) => {
+    const sig = lista[idxDetalle + delta];
+    if (sig) {
+      setDetalleId(sig.pedidoId);
+      if (idxDetalle + delta >= visibles - 2) setVisibles((v) => v + POR_PAGINA);
+    }
+  };
 
   const chipBase =
-    "shrink-0 rounded-xl border px-4 py-2.5 text-left shadow-sm transition-colors";
+    "shrink-0 cursor-pointer rounded-xl border border-t-4 px-4 py-2.5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md";
   const chipClase = (activo: boolean) =>
     `${chipBase} ${
       activo
-        ? "border-brand bg-brand/15 ring-1 ring-brand"
+        ? "border-brand bg-brand/15 ring-2 ring-brand"
         : "border-border bg-card hover:bg-muted"
     }`;
 
@@ -841,12 +1118,13 @@ export default function MisPedidosPanel() {
                 type="button"
                 aria-pressed={activo}
                 onClick={() => alternarEstado(t.id)}
-                className={`${chipClase(activo)} min-w-[104px]`}
+                className={`${chipClase(activo)} ${t.barra} min-w-[112px]`}
               >
                 <span
-                  className={`block text-2xl font-extrabold leading-none ${t.tono}`}
+                  className={`flex items-center justify-between text-2xl font-extrabold leading-none ${t.tono}`}
                 >
                   {conteo[t.id]}
+                  {activo && <span aria-hidden className="text-sm text-primary">✓</span>}
                 </span>
                 <span className="mt-1 block text-xs font-semibold text-muted-foreground">
                   {t.label}
@@ -881,10 +1159,11 @@ export default function MisPedidosPanel() {
                   a.alternar();
                   setVisibles(POR_PAGINA);
                 }}
-                className={`${chipClase(a.activo)} min-w-[104px]`}
+                className={`${chipClase(a.activo)} border-t-destructive min-w-[112px]`}
               >
-                <span className="block text-2xl font-extrabold leading-none text-destructive">
+                <span className="flex items-center justify-between text-2xl font-extrabold leading-none text-destructive">
                   {conteo[a.id]}
+                  {a.activo && <span aria-hidden className="text-sm text-primary">✓</span>}
                 </span>
                 <span className="mt-1 block text-xs font-semibold text-muted-foreground">
                   {a.label}
@@ -1091,20 +1370,6 @@ export default function MisPedidosPanel() {
             )}
             <button
               type="button"
-              onClick={() =>
-                setAbiertos(
-                  todosAbiertos
-                    ? new Set()
-                    : new Set(mostrados.map((p) => p.pedidoId))
-                )
-              }
-              disabled={mostrados.length === 0}
-              className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3 text-xs font-semibold text-primary shadow-sm transition-colors hover:bg-muted disabled:opacity-50"
-            >
-              {todosAbiertos ? "Contraer todos" : "Expandir todos"}
-            </button>
-            <button
-              type="button"
               onClick={actualizar}
               disabled={cargando}
               className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3 text-xs font-semibold text-primary shadow-sm transition-colors hover:bg-muted disabled:opacity-50"
@@ -1124,8 +1389,8 @@ export default function MisPedidosPanel() {
 
       <ul className="space-y-2">
         {mostrados.map((p) => {
-          const estado = ESTADOS[estadoDe(p)];
-          const abierto = abiertos.has(p.pedidoId);
+          const e = estadoDe(p);
+          const estado = ESTADOS[e];
           const recibidos = p.items.filter(
             (it) => estadoLinea(it) === "completo"
           ).length;
@@ -1134,15 +1399,17 @@ export default function MisPedidosPanel() {
             ? Math.round((recibidos / vigentes.length) * 100)
             : 0;
           const tarde = estaAtrasado(p, hoy);
+          const rel = relativoEntrega(p, e, hoy);
+          const sel = detalleId === p.pedidoId;
           return (
             <li
               key={p.pedidoId}
-              className={`rounded-xl border bg-card shadow-sm ${
-                tarde ? "border-destructive/40" : "border-border"
-              }`}
+              className={`rounded-xl border border-l-[6px] bg-card shadow-sm transition-all hover:-translate-y-px hover:shadow-md ${
+                tarde ? "border-l-destructive" : FRANJA[e]
+              } ${sel ? "border-brand ring-2 ring-brand" : tarde ? "border-destructive/40" : "border-border"}`}
             >
               <div className="flex items-center">
-                <label className="flex shrink-0 cursor-pointer items-center self-stretch pl-4 pr-1">
+                <label className="flex shrink-0 cursor-pointer items-center self-stretch pl-3 pr-1">
                   <input
                     type="checkbox"
                     checked={seleccion.has(p.pedidoId)}
@@ -1153,56 +1420,61 @@ export default function MisPedidosPanel() {
                 </label>
                 <button
                   type="button"
-                  aria-expanded={abierto}
-                  onClick={() => alternar(p.pedidoId)}
-                  className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 px-3 py-3 text-left lg:grid-cols-[120px_150px_minmax(0,1.4fr)_minmax(0,1fr)_130px_150px]"
+                  aria-haspopup="dialog"
+                  onClick={() => setDetalleId(p.pedidoId)}
+                  title="Ver el detalle del pedido"
+                  className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 px-3 py-3 text-left lg:grid-cols-[minmax(0,210px)_minmax(0,1.5fr)_170px_minmax(0,170px)_20px]"
                 >
-                <span className="text-sm font-extrabold text-primary">
-                  {p.pedidoId}
-                </span>
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${estado.chip}`}
-                  >
-                    {estado.label}
-                  </span>
-                  {muestraEtiquetaUrgente(p) && (
-                    <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
-                      Urgente
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-base font-extrabold text-primary">{p.pedidoId}</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${estado.chip}`}>
+                      {estado.label}
                     </span>
-                  )}
-                  {tarde && (
-                    <span className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive-foreground">
-                      Atrasado
-                    </span>
-                  )}
-                  <InsigniaChat cantidad={noLeidos[p.pedidoId] ?? 0} />
-                </span>
-                <span className="col-span-2 min-w-0 truncate text-sm text-card-foreground lg:col-span-1">
-                  {p.centroNegocio || p.centroCodigo || "—"}
-                </span>
-                <span className="col-span-2 min-w-0 truncate text-sm text-muted-foreground lg:col-span-1">
-                  {p.solicitante || "—"}
-                </span>
-                <span className="col-span-2 text-xs text-muted-foreground lg:col-span-1">
-                  <span className="block">Pedido {formatFecha(p.fecha)}</span>
-                  <span
-                    className={tarde ? "font-semibold text-destructive" : ""}
-                  >
-                    Entrega {formatFecha(p.fechaEntrega)}
                   </span>
-                </span>
-                <span className="col-span-2 lg:col-span-1">
-                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                      <span
-                        className="block h-full rounded-full bg-success"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </span>
-                    {recibidos}/{vigentes.length} art.
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {muestraEtiquetaUrgente(p) && (
+                      <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-bold text-brand-foreground">
+                        ⚡ Urgente
+                      </span>
+                    )}
+                    {tarde && (
+                      <span className="rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive-foreground">
+                        Atrasado
+                      </span>
+                    )}
+                    <InsigniaChat cantidad={noLeidos[p.pedidoId] ?? 0} />
                   </span>
-                </span>
+                  <span className="col-span-2 min-w-0 lg:col-span-1 lg:col-start-2 lg:row-start-1">
+                    <span className="block truncate text-sm font-bold text-card-foreground">
+                      {p.centroNegocio || p.centroCodigo || "—"}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {p.solicitante || "—"}
+                    </span>
+                  </span>
+                  <span className="col-span-2 text-xs lg:col-span-1">
+                    {rel ? (
+                      <span className={`block ${rel.clase}`}>{rel.texto}</span>
+                    ) : (
+                      <span className="block text-muted-foreground">Entrega {formatFecha(p.fechaEntrega)}</span>
+                    )}
+                    <span className="block text-muted-foreground">Pedido {formatFecha(p.fecha)}</span>
+                  </span>
+                  <span className="col-span-2 lg:col-span-1">
+                    <span className="flex items-center gap-2 text-xs font-semibold text-card-foreground">
+                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                        <span
+                          className={`block h-full rounded-full ${BARRA_AVANCE[e]}`}
+                          style={{ width: `${Math.max(pct, pct > 0 ? 6 : 0)}%` }}
+                        />
+                      </span>
+                      <span className="whitespace-nowrap tabular-nums">
+                        {recibidos} de {vigentes.length}
+                      </span>
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">artículos recibidos</span>
+                  </span>
+                  <span aria-hidden className="hidden text-lg text-muted-foreground lg:block">›</span>
                 </button>
               </div>
 
@@ -1218,58 +1490,28 @@ export default function MisPedidosPanel() {
                   ))}
                 </div>
               )}
-
-              {abierto && (
-                <div className="border-t border-border px-4 py-3">
-                  <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <Dato label="Solicitante">{p.solicitante || "—"}</Dato>
-                    <Dato label="Despacho">{p.despacho || "—"}</Dato>
-                    <Dato label="Entrega solicitada">
-                      {formatFecha(p.fechaEntrega)}
-                    </Dato>
-                    <Dato label="Comentario">{p.comentario || "—"}</Dato>
-                    {p.motivoEstado && (
-                      <Dato label="Motivo del estado">{p.motivoEstado}</Dato>
-                    )}
-                  </dl>
-
-                  {p.sinCorreo && <CorreoFaltante folio={p.pedidoId} />}
-
-                  <Articulos items={p.items} ocs={ocInfos} />
-
-                  <EditorEtiquetas
-                    pedido={p}
-                    sugerencias={opciones.etiquetas}
-                    guardando={guardandoEt}
-                    onAplicar={(agregar, quitar) =>
-                      aplicarEtiquetas([p.pedidoId], agregar, quitar)
-                    }
-                  />
-
-                  <ChatPedido
-                    folio={p.pedidoId}
-                    rol="solicitante"
-                    sinLeer={noLeidos[p.pedidoId] ?? 0}
-                    onActividad={refrescarNoLeidos}
-                  />
-
-                  <div className="flex flex-wrap items-start gap-x-2">
-                    <button
-                      type="button"
-                      onClick={() => repetir(p)}
-                      title="Copia este pedido en Enviar Pedido para ajustarlo y enviarlo."
-                      className="mt-2 inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted"
-                    >
-                      Repetir pedido
-                    </button>
-                    <ReportarCorreo folio={p.pedidoId} />
-                  </div>
-                </div>
-              )}
             </li>
           );
         })}
       </ul>
+
+      {pedidoDetalle && (
+        <PanelPedido
+          p={pedidoDetalle}
+          posicion={idxDetalle >= 0 ? { n: idxDetalle + 1, total: lista.length } : null}
+          onAnterior={idxDetalle > 0 ? () => irA(-1) : undefined}
+          onSiguiente={idxDetalle >= 0 && idxDetalle < lista.length - 1 ? () => irA(1) : undefined}
+          onCerrar={() => setDetalleId(null)}
+          ocs={ocInfos}
+          hoy={hoy}
+          noLeidos={noLeidos[pedidoDetalle.pedidoId] ?? 0}
+          onActividad={refrescarNoLeidos}
+          sugerencias={opciones.etiquetas}
+          guardandoEt={guardandoEt}
+          onAplicar={(agregar, quitar) => aplicarEtiquetas([pedidoDetalle.pedidoId], agregar, quitar)}
+          onRepetir={() => repetir(pedidoDetalle)}
+        />
+      )}
 
       {seleccion.size > 0 && (
         <div className="sticky bottom-3 z-30 rounded-xl border border-border bg-card p-3 shadow-lg">
