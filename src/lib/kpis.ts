@@ -249,6 +249,9 @@ export type PuntoMensual = {
   creados: number;
   diasBodegaMediana: number | null;
   aTiempoBodega: number | null;
+  aTiempoEntrega: number | null;
+  urgATiempoBodega: number | null;
+  cumplimientoCantidades: number | null;
 };
 
 export function serieMensual(ds: Derivado[]): PuntoMensual[] {
@@ -259,7 +262,15 @@ export function serieMensual(ds: Derivado[]): PuntoMensual[] {
   }
   return [...porMes.keys()].sort().map((mes) => {
     const m = metricas(porMes.get(mes)!);
-    return { mes, creados: m.creados, diasBodegaMediana: m.diasBodegaMediana, aTiempoBodega: m.aTiempoBodega };
+    return {
+      mes,
+      creados: m.creados,
+      diasBodegaMediana: m.diasBodegaMediana,
+      aTiempoBodega: m.aTiempoBodega,
+      aTiempoEntrega: m.aTiempoEntrega,
+      urgATiempoBodega: m.urgATiempoBodega,
+      cumplimientoCantidades: m.cumplimientoCantidades,
+    };
   });
 }
 

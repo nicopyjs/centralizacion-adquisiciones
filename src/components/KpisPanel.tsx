@@ -18,6 +18,15 @@ import {
   type PedidoKpi,
   type Periodo,
 } from "@/lib/kpis";
+import {
+  ComboMensual,
+  Dona,
+  Sparkline,
+  TONE_BG,
+  VolumenChart,
+  type PuntoVolumen,
+  type Tone,
+} from "@/components/kpis/charts";
 
 type PeriodoClave = "mes" | "30" | "90" | "todo";
 
@@ -28,7 +37,7 @@ const PERIODOS: { clave: PeriodoClave; label: string }[] = [
   { clave: "todo", label: "Todo" },
 ];
 
-const cardClass = "rounded-xl border border-border bg-card shadow-sm";
+const cardClass = "rounded-2xl border border-border bg-card shadow-sm";
 // Pocos pedidos medidos: el porcentaje se mueve mucho con uno solo.
 const MIN_MUESTRA = 10;
 // Bajo este % de urgentes a tiempo la tarjeta se marca como advertencia.
@@ -71,24 +80,41 @@ function Delta({
 }) {
   if (actual === null || previo === null) return null;
   const d = actual - previo;
+  const base = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold";
   if (Math.abs(d) < 0.05) {
-    return <span className="text-[11px] font-semibold text-muted-foreground">= sin cambio</span>;
+    return <span className={`${base} bg-muted text-muted-foreground`}>＝ sin cambio</span>;
   }
   const mejor = menorMejor ? d < 0 : d > 0;
   const color =
-    apagado || neutro ? "text-muted-foreground" : mejor ? "text-success" : "text-destructive";
+    apagado || neutro
+      ? "bg-muted text-muted-foreground"
+      : mejor
+        ? "bg-success-surface text-success"
+        : "bg-destructive/10 text-destructive";
   return (
     <span
-      className={`text-[11px] font-semibold ${color}`}
-      title={apagado ? "Pocos pedidos medidos: la variación no es confiable." : undefined}
+      className={`${base} ${color}`}
+      title={apagado ? "Pocos pedidos medidos: la variación no es confiable." : "Variación contra el período de comparación"}
     >
       {d > 0 ? "▲" : "▼"} {num(Math.abs(d), dec)}
-      {unidad} <span className="font-medium text-muted-foreground">vs anterior</span>
+      {unidad}
     </span>
   );
 }
 
-function Tile({
+/** Valor grande con la unidad (d, %) más chica al lado. */
+function ValorGrande({ valor }: { valor: string }) {
+  const m = /^(.*?)\s?(d|%)$/.exec(valor);
+  if (!m) return <>{valor}</>;
+  return (
+    <>
+      {m[1]}
+      <span className="ml-0.5 text-xl font-bold text-muted-foreground">{m[2]}</span>
+    </>
+  );
+}
+
+function KpiCard({
   titulo,
   valor,
   sub,
@@ -96,6 +122,10 @@ function Tile({
   ayuda,
   delta,
   alerta,
+  serie,
+  tone = "accent",
+  progreso,
+  meta,
 }: {
   titulo: string;
   valor: string;
@@ -105,21 +135,54 @@ function Tile({
   delta?: ReactNode;
   /** Texto de advertencia: pinta la tarjeta para que no pase desapercibida. */
   alerta?: string;
+  serie?: (number | null)[];
+  tone?: Tone;
+  /** 0–100: barra de progreso bajo el valor (indicadores en %). */
+  progreso?: number | null;
+  meta?: number;
 }) {
   return (
     <div
-      className={`flex flex-col gap-1 rounded-xl border border-t-[3px] p-4 shadow-sm ${
-        alerta ? "border-warning/50 border-t-warning bg-warning-surface" : "border-border border-t-brand bg-card"
+      className={`group relative flex flex-col gap-2 overflow-hidden rounded-2xl border p-4 shadow-sm transition-shadow hover:shadow-md ${
+        alerta ? "border-warning/50 bg-warning-surface" : "border-border bg-card"
       }`}
       title={ayuda}
     >
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {titulo}
+      <span aria-hidden className={`absolute inset-x-0 top-0 h-1 ${alerta ? "bg-warning" : TONE_BG[tone]}`} />
+      <div className="flex items-start justify-between gap-2 pt-1">
+        <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{titulo}</div>
+        <span
+          aria-hidden
+          className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-muted text-[10px] font-bold text-muted-foreground"
+        >
+          i
+        </span>
       </div>
-      <div className="text-3xl font-extrabold tracking-tight text-primary">{valor}</div>
+      <div className="flex items-end justify-between gap-2">
+        <div className="text-4xl font-extrabold leading-none tracking-tight text-primary">
+          <ValorGrande valor={valor} />
+        </div>
+        {serie && <Sparkline valores={serie} tone={alerta ? "warning" : tone} />}
+      </div>
+      {progreso !== undefined && progreso !== null && (
+        <div className="relative h-1.5 rounded-full bg-muted">
+          <div
+            className={`h-1.5 rounded-full ${alerta ? "bg-warning" : TONE_BG[tone]}`}
+            style={{ width: `${Math.min(100, Math.max(0, progreso))}%` }}
+          />
+          {meta !== undefined && (
+            <span
+              aria-hidden
+              title={`Meta ${meta}%`}
+              className="absolute -top-1 h-3.5 w-0.5 rounded bg-primary"
+              style={{ left: `${meta}%` }}
+            />
+          )}
+        </div>
+      )}
       {alerta && <div className="text-[11px] font-bold text-warning">⚠ {alerta}</div>}
-      {sub && <div className="text-xs text-muted-foreground">{sub}</div>}
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-1">
+      {sub && <div className="text-xs leading-snug text-muted-foreground">{sub}</div>}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-1">
         {delta ?? <span />}
         {n !== undefined && (
           <span
@@ -137,58 +200,44 @@ function Seccion({
   titulo,
   nota,
   className = "",
+  accion,
   children,
 }: {
   titulo: string;
   nota?: string;
   className?: string;
+  accion?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className={`${cardClass} p-4 ${className}`}>
-      <div className="mb-3 flex items-start gap-2">
-        <span aria-hidden className="mt-0.5 h-4 w-1 shrink-0 rounded-full bg-brand" />
-        <div>
-          <h2 className="text-sm font-extrabold tracking-tight text-primary">{titulo}</h2>
-          {nota && <p className="text-xs text-muted-foreground">{nota}</p>}
+    <section className={`${cardClass} flex flex-col p-4 sm:p-5 ${className}`}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2">
+          <span aria-hidden className="mt-0.5 h-4 w-1 shrink-0 rounded-full bg-brand" />
+          <div>
+            <h2 className="text-sm font-extrabold tracking-tight text-primary">{titulo}</h2>
+            {nota && <p className="text-xs text-muted-foreground">{nota}</p>}
+          </div>
         </div>
+        {accion}
       </div>
       {children}
     </section>
   );
 }
 
-/** Barras verticales simples (una serie, un tono). `max` fija la escala. */
-function BarrasMes({
-  datos,
-  max,
-  formato,
-}: {
-  datos: { mes: string; valor: number | null; detalle: string }[];
-  max: number;
-  formato: (n: number) => string;
-}) {
+function Leyenda({ items }: { items: { label: string; tone: Tone; linea?: boolean }[] }) {
   return (
-    <div className="flex h-32 items-end justify-center gap-3">
-      {datos.map((d, i) => {
-        const [y, m] = d.mes.split("-").map(Number);
-        const label = new Date(y, m - 1, 1).toLocaleDateString("es-CL", { month: "short", year: "2-digit" });
-        const alto = d.valor === null ? 0 : Math.max(2, (d.valor / max) * 100);
-        // El mes más reciente va en amarillo NEB; los anteriores en gris azulado.
-        const actual = i === datos.length - 1;
-        return (
-          <div key={d.mes} className="flex h-full w-full max-w-16 flex-col items-center justify-end gap-1" title={d.detalle}>
-            <span className="text-xs font-bold text-primary">{d.valor === null ? "—" : formato(d.valor)}</span>
-            <div className="relative w-full flex-1">
-              <div
-                className={`absolute inset-x-0 bottom-0 rounded-t ${actual ? "bg-brand" : "bg-secondary/30"}`}
-                style={{ height: `${alto}%` }}
-              />
-            </div>
-            <span className={`text-[11px] ${actual ? "font-bold text-primary" : "text-muted-foreground"}`}>{label}</span>
-          </div>
-        );
-      })}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      {items.map((i) => (
+        <span key={i.label} className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className={`${i.linea ? "h-0.5 w-3.5" : "h-2.5 w-2.5 rounded-sm"} ${TONE_BG[i.tone]}`}
+          />
+          {i.label}
+        </span>
+      ))}
     </div>
   );
 }
@@ -226,12 +275,12 @@ function Clic({
   );
 }
 
-const ESTADO_CHIP: Record<Derivado["estado"], { label: string; clase: string }> = {
-  pendiente: { label: "Pendiente", clase: "bg-warning-surface text-warning" },
-  parcial: { label: "Parcial", clase: "bg-accent/10 text-accent" },
-  completo: { label: "Completo", clase: "bg-success-surface text-success" },
-  cerrado: { label: "Cerrado", clase: "bg-muted text-secondary" },
-  anulado: { label: "Anulado", clase: "bg-destructive/10 text-destructive" },
+const ESTADO_CHIP: Record<Derivado["estado"], { label: string; clase: string; tone: Tone }> = {
+  pendiente: { label: "Pendiente", clase: "bg-warning-surface text-warning", tone: "warning" },
+  parcial: { label: "Parcial", clase: "bg-accent/10 text-accent", tone: "accent" },
+  completo: { label: "Completo", clase: "bg-success-surface text-success", tone: "success" },
+  cerrado: { label: "Cerrado", clase: "bg-muted text-secondary", tone: "slate" },
+  anulado: { label: "Anulado", clase: "bg-destructive/10 text-destructive", tone: "destructive" },
 };
 
 const fecha = (d: Date | null) =>
@@ -264,7 +313,7 @@ function PanelDetalle({ detalle, onCerrar }: { detalle: Detalle; onCerrar: () =>
   }, [detalle]);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-primary/40" onClick={onCerrar}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-primary/40 backdrop-blur-[1px]" onClick={onCerrar}>
       <aside
         role="dialog"
         aria-modal="true"
@@ -363,102 +412,208 @@ function PanelDetalle({ detalle, onCerrar }: { detalle: Detalle; onCerrar: () =>
   );
 }
 
+type DimRanking = "area" | "centro" | "solicitante";
+
 function TablaRanking({
-  titulo,
   filas,
+  filtrable,
+  onFiltrar,
   onAbrir,
 }: {
-  titulo: string;
   filas: FilaRanking[];
+  /** Si se puede filtrar el tablero por el nombre de la fila. */
+  filtrable: boolean;
+  onFiltrar: (clave: string) => void;
   onAbrir: (d: Detalle) => void;
 }) {
   const max = Math.max(1, ...filas.map((f) => f.creados));
+  if (filas.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">Sin pedidos en el período.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-left text-sm">
+      <table className="w-full min-w-[640px] text-left text-sm">
         <thead>
           <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted-foreground">
-            <th className="py-1.5 pr-2 font-semibold">{titulo}</th>
-            <th className="px-2 py-1.5 text-right font-semibold">Pedidos</th>
-            <th className="px-2 py-1.5 text-right font-semibold">A bodega</th>
-            <th className="px-2 py-1.5 text-right font-semibold">A tiempo</th>
-            <th className="px-2 py-1.5 text-right font-semibold">Abiertos</th>
-            <th className="py-1.5 pl-2 text-right font-semibold">Atrasados</th>
+            <th className="py-2 pr-3 font-semibold">Nombre · pedidos</th>
+            <th className="px-2 py-2 text-right font-semibold">A bodega</th>
+            <th className="px-2 py-2 font-semibold">A tiempo</th>
+            <th className="px-2 py-2 text-right font-semibold">Abiertos</th>
+            <th className="py-2 pl-2 text-right font-semibold">Atrasados</th>
           </tr>
         </thead>
         <tbody>
-          {filas.map((f) => (
-            <tr key={f.clave} className="border-b border-border/60 last:border-0">
-              <td className="max-w-[260px] py-1.5 pr-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onAbrir({ titulo: f.clave, sub: "Todos sus pedidos del período", lista: f.pedidos, orden: "recientes" })
-                  }
-                  className="block max-w-full cursor-pointer truncate rounded text-left font-medium text-card-foreground transition-colors hover:bg-brand/20"
-                  title={`Ver los pedidos de ${f.clave}`}
+          {filas.map((f) => {
+            const abrirTodos = () =>
+              onAbrir({ titulo: f.clave, sub: "Todos sus pedidos del período", lista: f.pedidos, orden: "recientes" });
+            const tone: Tone =
+              f.aTiempoBodega === null ? "slate" : f.aTiempoBodega >= 85 ? "success" : f.aTiempoBodega >= 70 ? "warning" : "destructive";
+            return (
+              <tr key={f.clave} className="border-b border-border/60 transition-colors last:border-0 hover:bg-muted/50">
+                <td className="max-w-[320px] py-2 pr-3">
+                  <div className="flex items-center justify-between gap-2">
+                    {filtrable && f.clave !== "(sin dato)" ? (
+                      <button
+                        type="button"
+                        onClick={() => onFiltrar(f.clave)}
+                        className="block min-w-0 cursor-pointer truncate rounded text-left font-semibold text-card-foreground hover:text-accent hover:underline"
+                        title={`Filtrar todo el tablero por ${f.clave}`}
+                      >
+                        {f.clave}
+                      </button>
+                    ) : (
+                      <span className="truncate font-semibold text-card-foreground">{f.clave}</span>
+                    )}
+                    <Clic n={f.creados} onClick={abrirTodos} className="shrink-0 font-bold tabular-nums text-primary">
+                      {f.creados}
+                    </Clic>
+                  </div>
+                  <div className="mt-1 h-1.5 rounded-full bg-muted">
+                    <div className="h-1.5 rounded-full bg-accent" style={{ width: `${(f.creados / max) * 100}%` }} />
+                  </div>
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">{dias(f.diasBodegaMediana)}</td>
+                <td className="px-2 py-2">
+                  {f.aTiempoBodega === null ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-16 rounded-full bg-muted">
+                        <div className={`h-1.5 rounded-full ${TONE_BG[tone]}`} style={{ width: `${f.aTiempoBodega}%` }} />
+                      </div>
+                      <span className="w-9 font-semibold tabular-nums">{porc(f.aTiempoBodega)}</span>
+                      {f.nATiempo < 5 && (
+                        <span className="text-[10px] text-warning" title={`Solo ${f.nATiempo} pedidos medidos`}>
+                          n={f.nATiempo}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">
+                  <Clic
+                    n={f.abiertos}
+                    onClick={() =>
+                      onAbrir({
+                        titulo: `Abiertos · ${f.clave}`,
+                        sub: "Pedidos sin recibir por completo",
+                        lista: f.pedidos.filter((d) => d.estado === "pendiente" || d.estado === "parcial"),
+                        orden: "antiguos",
+                      })
+                    }
+                  >
+                    {f.abiertos}
+                  </Clic>
+                </td>
+                <td
+                  className={`py-2 pl-2 text-right font-semibold tabular-nums ${f.atrasados > 0 ? "text-destructive" : "text-muted-foreground"}`}
                 >
-                  {f.clave}
-                </button>
-                <div className="mt-0.5 h-1 rounded-full bg-muted">
-                  <div className="h-1 rounded-full bg-primary/70" style={{ width: `${(f.creados / max) * 100}%` }} />
-                </div>
-              </td>
-              <td className="px-2 py-1.5 text-right font-semibold tabular-nums">
-                <Clic
-                  n={f.creados}
-                  onClick={() =>
-                    onAbrir({ titulo: f.clave, sub: "Todos sus pedidos del período", lista: f.pedidos, orden: "recientes" })
-                  }
-                >
-                  {f.creados}
-                </Clic>
-              </td>
-              <td className="px-2 py-1.5 text-right tabular-nums">{dias(f.diasBodegaMediana)}</td>
-              <td className="px-2 py-1.5 text-right tabular-nums">
-                {porc(f.aTiempoBodega)}
-                {f.nATiempo > 0 && f.nATiempo < 5 && (
-                  <span className="ml-1 text-[10px] text-warning" title={`Solo ${f.nATiempo} pedidos medidos`}>
-                    n={f.nATiempo}
-                  </span>
-                )}
-              </td>
-              <td className="px-2 py-1.5 text-right tabular-nums">
-                <Clic
-                  n={f.abiertos}
-                  onClick={() =>
-                    onAbrir({
-                      titulo: `Abiertos · ${f.clave}`,
-                      sub: "Pedidos sin recibir por completo",
-                      lista: f.pedidos.filter((d) => d.estado === "pendiente" || d.estado === "parcial"),
-                      orden: "antiguos",
-                    })
-                  }
-                >
-                  {f.abiertos}
-                </Clic>
-              </td>
-              <td
-                className={`py-1.5 pl-2 text-right font-semibold tabular-nums ${f.atrasados > 0 ? "text-destructive" : "text-muted-foreground"}`}
-              >
-                <Clic
-                  n={f.atrasados}
-                  onClick={() =>
-                    onAbrir({
-                      titulo: `Atrasados · ${f.clave}`,
-                      sub: "Abiertos con la fecha de entrega pedida ya vencida",
-                      lista: f.pedidos.filter((d) => d.atrasado),
-                      orden: "atraso",
-                    })
-                  }
-                >
-                  {f.atrasados}
-                </Clic>
-              </td>
-            </tr>
-          ))}
+                  <Clic
+                    n={f.atrasados}
+                    onClick={() =>
+                      onAbrir({
+                        titulo: `Atrasados · ${f.clave}`,
+                        sub: "Abiertos con la fecha de entrega pedida ya vencida",
+                        lista: f.pedidos.filter((d) => d.atrasado),
+                        orden: "atraso",
+                      })
+                    }
+                  >
+                    {f.atrasados}
+                  </Clic>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Pedidos por día (rangos cortos), semana o mes (rangos largos), con urgentes aparte. */
+function volumen(ds: Derivado[], per: Periodo | null): PuntoVolumen[] {
+  const hoy = new Date();
+  const h = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  const minCreado = ds.length ? new Date(Math.min(...ds.map((d) => d.creado.getTime()))) : h;
+  const desde = per ? per.desde : minCreado;
+  const hasta = per ? per.hasta : h;
+  const nDias = Math.round((hasta.getTime() - desde.getTime()) / 864e5) + 1;
+  const modo: "dia" | "semana" | "mes" = nDias <= 45 ? "dia" : nDias <= 200 ? "semana" : "mes";
+
+  const inicio = (d: Date) => {
+    if (modo === "dia") return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    if (modo === "mes") return new Date(d.getFullYear(), d.getMonth(), 1);
+    const dow = (d.getDay() + 6) % 7; // lunes = 0
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - dow);
+  };
+  const siguiente = (d: Date) =>
+    modo === "dia"
+      ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+      : modo === "semana"
+        ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)
+        : new Date(d.getFullYear(), d.getMonth() + 1, 1);
+
+  const cuentas = new Map<number, { n: number; urg: number }>();
+  for (const d of ds) {
+    const k = inicio(d.creado).getTime();
+    const c = cuentas.get(k) ?? { n: 0, urg: 0 };
+    c.n++;
+    if (d.p.urgente) c.urg++;
+    cuentas.set(k, c);
+  }
+  const puntos: PuntoVolumen[] = [];
+  for (let d = inicio(desde); d.getTime() <= hasta.getTime() && puntos.length < 400; d = siguiente(d)) {
+    const c = cuentas.get(d.getTime()) ?? { n: 0, urg: 0 };
+    const corto =
+      modo === "mes"
+        ? d.toLocaleDateString("es-CL", { month: "short", year: "2-digit" })
+        : d.toLocaleDateString("es-CL", { day: "numeric", month: "short" });
+    const titulo =
+      modo === "dia"
+        ? d.toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" })
+        : modo === "semana"
+          ? `Semana del ${d.toLocaleDateString("es-CL", { day: "numeric", month: "long" })}`
+          : d.toLocaleDateString("es-CL", { month: "long", year: "numeric" });
+    puntos.push({ etiqueta: corto, titulo, n: c.n, urg: c.urg });
+  }
+  return puntos;
+}
+
+const csv = (v: string | number | boolean | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+
+function exportarCsv(ds: Derivado[]) {
+  const cab = [
+    "Pedido", "Fecha pedido", "Solicitante", "Área", "Centro de negocio", "Estado", "Urgente",
+    "Entrega pedida", "Días a bodega", "A tiempo en bodega", "A tiempo al solicitante", "Días de atraso",
+  ];
+  const filas = ds.map((d) => [
+    d.p.pedidoId, d.creado.toISOString().slice(0, 10), d.p.solicitante, d.p.area, d.p.centroNegocio,
+    ESTADO_CHIP[d.estado].label, d.p.urgente ? "Sí" : "No",
+    d.prometida ? d.prometida.toISOString().slice(0, 10) : "", d.diasBodega,
+    d.aTiempoBodega === null ? "" : d.aTiempoBodega ? "Sí" : "No",
+    d.aTiempoEntrega === null ? "" : d.aTiempoEntrega ? "Sí" : "No", d.diasAtraso,
+  ]);
+  const texto = "﻿" + [cab, ...filas].map((f) => f.map(csv).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([texto], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `kpis-pedidos-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function Esqueleto() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Calculando KPIs">
+      <div className="h-14 animate-pulse rounded-2xl bg-muted" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="h-40 animate-pulse rounded-2xl bg-muted" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="h-80 animate-pulse rounded-2xl bg-muted xl:col-span-8" />
+        <div className="h-80 animate-pulse rounded-2xl bg-muted xl:col-span-4" />
+      </div>
     </div>
   );
 }
@@ -466,42 +621,85 @@ function TablaRanking({
 export default function KpisPanel() {
   const [pedidos, setPedidos] = useState<PedidoKpi[] | null>(null);
   const [error, setError] = useState("");
+  const [actualizado, setActualizado] = useState<Date | null>(null);
+  const [recargando, setRecargando] = useState(false);
   const [periodo, setPeriodo] = useState<PeriodoClave>("mes");
   const [area, setArea] = useState("");
+  const [centro, setCentro] = useState("");
+  const [solicitante, setSolicitante] = useState("");
+  const [soloUrgentes, setSoloUrgentes] = useState(false);
+  const [dim, setDim] = useState<DimRanking>("area");
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const cerrar = useCallback(() => setDetalle(null), []);
 
+  const cargar = useCallback(async (): Promise<{ ok: true; pedidos: PedidoKpi[] } | { ok: false; error: string }> => {
+    try {
+      const r = await fetch("/api/pedidos", { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.error ?? "No se pudieron cargar los pedidos.");
+      return { ok: true, pedidos: d.pedidos as PedidoKpi[] };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "Error al cargar." };
+    }
+  }, []);
+
   useEffect(() => {
     let cancelado = false;
-    fetch("/api/pedidos", { cache: "no-store" })
-      .then(async (r) => {
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(d?.error ?? "No se pudieron cargar los pedidos.");
-        return d.pedidos as PedidoKpi[];
-      })
-      .then((p) => {
-        if (!cancelado) setPedidos(p);
-      })
-      .catch((e: unknown) => {
-        if (!cancelado) setError(e instanceof Error ? e.message : "Error al cargar.");
-      });
+    cargar().then((r) => {
+      if (cancelado) return;
+      if (r.ok) {
+        setPedidos(r.pedidos);
+        setActualizado(new Date());
+      } else setError(r.error);
+    });
     return () => {
       cancelado = true;
     };
-  }, []);
+  }, [cargar]);
+
+  const recargar = async () => {
+    setRecargando(true);
+    const r = await cargar();
+    if (r.ok) {
+      setPedidos(r.pedidos);
+      setActualizado(new Date());
+      setError("");
+    } else setError(r.error);
+    setRecargando(false);
+  };
 
   const todos = useMemo(() => derivarTodos(pedidos ?? []), [pedidos]);
   const areas = useMemo(
     () => [...new Set(todos.map((d) => d.p.area.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     [todos]
   );
-  const delArea = useMemo(
-    () => (area ? todos.filter((d) => d.p.area.trim() === area) : todos),
+  const centros = useMemo(
+    () =>
+      [
+        ...new Set(
+          todos
+            .filter((d) => !area || d.p.area.trim() === area)
+            .map((d) => d.p.centroNegocio.trim())
+            .filter(Boolean)
+        ),
+      ].sort((a, b) => a.localeCompare(b)),
     [todos, area]
+  );
+  // Todos los filtros del tablero (área, centro, solicitante, urgentes) menos el período.
+  const base = useMemo(
+    () =>
+      todos.filter(
+        (d) =>
+          (!area || d.p.area.trim() === area) &&
+          (!centro || d.p.centroNegocio.trim() === centro) &&
+          (!solicitante || d.p.solicitante.trim() === solicitante) &&
+          (!soloUrgentes || d.p.urgente)
+      ),
+    [todos, area, centro, solicitante, soloUrgentes]
   );
 
   const per = useMemo(() => periodoDe(periodo), [periodo]);
-  const actual: Derivado[] = useMemo(() => (per ? enPeriodo(delArea, per) : delArea), [delArea, per]);
+  const actual: Derivado[] = useMemo(() => (per ? enPeriodo(base, per) : base), [base, per]);
   // «Este mes» se compara con los mismos días del mes anterior (no con los
   // 12 días previos, que cruzan de mes); el resto, con el tramo anterior del mismo largo.
   const previoPer = useMemo<Periodo | null>(() => {
@@ -524,9 +722,9 @@ export default function KpisPanel() {
   const previo: Derivado[] | null = useMemo(
     () =>
       previoPer && primerPedido !== null && previoPer.desde.getTime() >= primerPedido
-        ? enPeriodo(delArea, previoPer)
+        ? enPeriodo(base, previoPer)
         : null,
-    [delArea, previoPer, primerPedido]
+    [base, previoPer, primerPedido]
   );
 
   // Proveedor y fecha de cada OC de los pedidos del período, leídos de Defontana
@@ -577,84 +775,311 @@ export default function KpisPanel() {
 
   const m = useMemo(() => metricas(actual), [actual]);
   const mp = useMemo(() => (previo ? metricas(previo) : null), [previo]);
-  const bk = useMemo(() => backlog(delArea), [delArea]);
-  const mensual = useMemo(() => serieMensual(delArea), [delArea]);
+  const bk = useMemo(() => backlog(base), [base]);
+  const mensual = useMemo(() => serieMensual(base), [base]);
   const motivos = useMemo(() => motivosAnulacion(actual), [actual]);
-  const porArea = useMemo(() => ranking(actual, (d) => d.p.area, 6), [actual]);
-  const porCentro = useMemo(() => ranking(actual, (d) => d.p.centroNegocio, 8), [actual]);
-  const porSolicitante = useMemo(() => ranking(actual, (d) => d.p.solicitante, 8), [actual]);
+  const rankings = useMemo(
+    () => ({
+      area: ranking(actual, (d) => d.p.area, 10),
+      centro: ranking(actual, (d) => d.p.centroNegocio, 10),
+      solicitante: ranking(actual, (d) => d.p.solicitante, 10),
+    }),
+    [actual]
+  );
+  const serieVol = useMemo(() => volumen(actual, per), [actual, per]);
+  const porEstado = useMemo(() => {
+    const c: Record<Derivado["estado"], number> = { pendiente: 0, parcial: 0, completo: 0, cerrado: 0, anulado: 0 };
+    for (const d of actual) c[d.estado]++;
+    return c;
+  }, [actual]);
 
-  if (error) {
+  // Mapa de calor: áreas con pedidos abiertos × antigüedad.
+  const calor = useMemo(() => {
+    const filas = new Map<string, Derivado[]>();
+    for (const d of bk.lista.abiertos) {
+      const k = d.p.area.trim() || "(sin dato)";
+      filas.set(k, [...(filas.get(k) ?? []), d]);
+    }
+    const lista = [...filas.entries()]
+      .map(([clave, pedidos]) => ({
+        clave,
+        pedidos,
+        celdas: bk.edades.map((e) => pedidos.filter((d) => e.pedidos.includes(d))),
+      }))
+      .sort((a, b) => b.pedidos.length - a.pedidos.length)
+      .slice(0, 8);
+    const max = Math.max(1, ...lista.flatMap((f) => f.celdas.map((c) => c.length)));
+    return { lista, max };
+  }, [bk]);
+
+  const filtrosActivos = [
+    area && { clave: "area", label: `Área: ${area}`, quitar: () => { setArea(""); setCentro(""); } },
+    centro && { clave: "centro", label: `Centro: ${centro}`, quitar: () => setCentro("") },
+    solicitante && { clave: "sol", label: `Solicitante: ${solicitante}`, quitar: () => setSolicitante("") },
+    soloUrgentes && { clave: "urg", label: "Solo urgentes", quitar: () => setSoloUrgentes(false) },
+  ].filter(Boolean) as { clave: string; label: string; quitar: () => void }[];
+  const limpiar = () => {
+    setArea("");
+    setCentro("");
+    setSolicitante("");
+    setSoloUrgentes(false);
+  };
+
+  const filtrarPor = (clave: string) => {
+    if (dim === "area") {
+      setArea(clave);
+      setCentro("");
+    } else if (dim === "centro") setCentro(clave);
+    else setSolicitante(clave);
+  };
+
+  if (error && !pedidos) {
     return <div className={`${cardClass} p-6 text-sm text-destructive`}>{error}</div>;
   }
-  if (!pedidos) {
-    return <div className={`${cardClass} p-6 text-sm text-muted-foreground`}>Calculando KPIs…</div>;
-  }
+  if (!pedidos) return <Esqueleto />;
 
-  const maxEdad = Math.max(1, ...bk.edades.map((e) => e.n));
-  const maxMes = Math.max(1, ...mensual.map((p) => p.creados));
   const pctAnulados = m.creados > 0 ? (100 * m.anulados) / m.creados : null;
   const pctUrgentes = m.creados - m.anulados > 0 ? (100 * m.urgentes) / (m.creados - m.anulados) : null;
+  const ultimos = mensual.slice(-8);
+  const sp = (f: (p: (typeof mensual)[number]) => number | null) => ultimos.map(f);
+  const urgBajoMeta =
+    m.urgATiempoBodega !== null && m.nUrgATiempo >= MIN_MUESTRA && m.urgATiempoBodega < META_URGENTES;
+  const masAntiguo = [...bk.lista.abiertos].sort((a, b) => b.edadDias - a.edadDias)[0];
+  const provLento = cic.porProveedor.find((p) => p.n >= 3);
+  const maxProv = Math.max(1, ...cic.porProveedor.slice(0, 8).map((p) => p.p90 ?? p.mediana ?? 0));
+  const etapas = [
+    { clave: "po", label: "Pedido → OC", e: cic.pedidoAOC, tone: "brand" as Tone, txt: "se resuelve" },
+    { clave: "ob", label: "OC → bodega", e: cic.ocABodega, tone: "accent" as Tone, txt: "llega" },
+    { clave: "bs", label: "Bodega → solicitante", e: cic.bodegaAEntrega, tone: "success" as Tone, txt: "se entrega" },
+  ];
+  const totalCiclo = etapas.reduce((s, x) => s + (x.e.mediana ?? 0), 0);
+
+  const alertas: { clave: string; texto: string; tone: Tone; onClick?: () => void }[] = [];
+  if (bk.atrasados > 0)
+    alertas.push({
+      clave: "atr",
+      texto: `${bk.atrasados} ${bk.atrasados === 1 ? "pedido atrasado" : "pedidos atrasados"}`,
+      tone: "destructive",
+      onClick: () =>
+        setDetalle({
+          titulo: "Atrasados hoy",
+          sub: "Abiertos con la fecha de entrega pedida ya vencida",
+          lista: bk.lista.atrasados,
+          orden: "atraso",
+        }),
+    });
+  if (bk.urgentesAbiertos > 0)
+    alertas.push({
+      clave: "urg",
+      texto: `${bk.urgentesAbiertos} ${bk.urgentesAbiertos === 1 ? "urgente abierto" : "urgentes abiertos"}`,
+      tone: "warning",
+      onClick: () =>
+        setDetalle({ titulo: "Urgentes abiertos", sub: "Sin recibir por completo", lista: bk.lista.urgentes, orden: "antiguos" }),
+    });
+  if (masAntiguo && masAntiguo.edadDias > 30)
+    alertas.push({
+      clave: "ant",
+      texto: `Pedido abierto más antiguo: ${masAntiguo.edadDias} días (${masAntiguo.p.pedidoId})`,
+      tone: "warning",
+      onClick: () => setDetalle({ titulo: `Pedido ${masAntiguo.p.pedidoId}`, lista: [masAntiguo], orden: "antiguos" }),
+    });
+  if (urgBajoMeta)
+    alertas.push({
+      clave: "meta",
+      texto: `Urgentes a tiempo en ${porc(m.urgATiempoBodega)}: bajo la meta de ${META_URGENTES}%`,
+      tone: "warning",
+    });
+  if (provLento && (provLento.mediana ?? 0) >= 7)
+    alertas.push({
+      clave: "prov",
+      texto: `Proveedor más lento: ${provLento.proveedor} (${dias(provLento.mediana)})`,
+      tone: "accent",
+    });
+
+  const alertaClase: Record<Tone, string> = {
+    destructive: "border-destructive/30 bg-destructive/10 text-destructive",
+    warning: "border-warning/30 bg-warning-surface text-warning",
+    accent: "border-accent/30 bg-accent/10 text-accent",
+    success: "border-success/30 bg-success-surface text-success",
+    slate: "border-border bg-muted text-secondary",
+    brand: "border-brand/40 bg-brand/15 text-primary",
+  };
+
+  const comparacion = !per
+    ? "Todo el historial"
+    : previo
+      ? periodo === "mes"
+        ? "Variación vs. los mismos días del mes anterior"
+        : "Variación vs. el período anterior del mismo largo"
+      : "Sin comparación: no hay datos completos del período anterior";
 
   return (
     <div className="space-y-4">
-      {/* Filtros */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border border-border bg-card p-0.5 shadow-sm" role="group" aria-label="Período">
-          {PERIODOS.map((p) => (
+      {/* Barra de filtros */}
+      <div className={`${cardClass} flex flex-col gap-3 p-3 sm:p-4`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-muted p-1" role="group" aria-label="Período">
+            {PERIODOS.map((p) => (
+              <button
+                key={p.clave}
+                type="button"
+                onClick={() => setPeriodo(p.clave)}
+                aria-pressed={periodo === p.clave}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-all ${
+                  periodo === p.clave
+                    ? "bg-brand text-brand-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-primary"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <select
+            value={area}
+            onChange={(e) => {
+              setArea(e.target.value);
+              setCentro("");
+            }}
+            aria-label="Filtrar por área"
+            className="h-9 rounded-xl border border-border bg-card px-3 text-sm font-medium"
+          >
+            <option value="">Todas las áreas</option>
+            {areas.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+          <select
+            value={centro}
+            onChange={(e) => setCentro(e.target.value)}
+            aria-label="Filtrar por centro de negocio"
+            className="h-9 max-w-[260px] rounded-xl border border-border bg-card px-3 text-sm font-medium"
+          >
+            <option value="">Todos los centros</option>
+            {centros.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            aria-pressed={soloUrgentes}
+            onClick={() => setSoloUrgentes((v) => !v)}
+            className={`h-9 rounded-xl border px-3 text-xs font-bold transition-colors ${
+              soloUrgentes
+                ? "border-brand bg-brand text-brand-foreground"
+                : "border-border bg-card text-secondary hover:bg-muted"
+            }`}
+          >
+            ⚡ Solo urgentes
+          </button>
+          <div className="ml-auto flex items-center gap-2">
+            {actualizado && (
+              <span className="hidden text-[11px] text-muted-foreground md:inline">
+                Actualizado {actualizado.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            )}
             <button
-              key={p.clave}
               type="button"
-              onClick={() => setPeriodo(p.clave)}
-              aria-pressed={periodo === p.clave}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                periodo === p.clave ? "bg-brand text-brand-foreground" : "text-muted-foreground hover:text-primary"
-              }`}
+              onClick={recargar}
+              disabled={recargando}
+              className="h-9 rounded-xl border border-border bg-card px-3 text-xs font-bold text-secondary hover:bg-muted disabled:opacity-60"
             >
-              {p.label}
+              {recargando ? "Actualizando…" : "↻ Actualizar"}
+            </button>
+            <button
+              type="button"
+              onClick={() => exportarCsv(actual)}
+              disabled={actual.length === 0}
+              title="Descarga los pedidos del período y filtros actuales"
+              className="h-9 rounded-xl border border-border bg-card px-3 text-xs font-bold text-secondary hover:bg-muted disabled:opacity-60"
+            >
+              ⤓ Exportar CSV
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            <b className="text-primary">{m.creados}</b> pedidos en el período · {comparacion}
+          </span>
+          {filtrosActivos.map((f) => (
+            <button
+              key={f.clave}
+              type="button"
+              onClick={f.quitar}
+              title="Quitar este filtro"
+              className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20"
+            >
+              {f.label} <span aria-hidden>✕</span>
             </button>
           ))}
+          {filtrosActivos.length > 1 && (
+            <button type="button" onClick={limpiar} className="text-[11px] font-semibold text-secondary underline">
+              Limpiar filtros
+            </button>
+          )}
         </div>
-        <select
-          value={area}
-          onChange={(e) => setArea(e.target.value)}
-          aria-label="Filtrar por área"
-          className="h-9 rounded-lg border border-border bg-card px-3 text-sm shadow-sm"
-        >
-          <option value="">Todas las áreas</option>
-          {areas.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-        <span className="text-xs text-muted-foreground">
-          {m.creados} pedidos creados en el período
-          {!per
-            ? ""
-            : previo
-              ? periodo === "mes"
-                ? " · comparado con los mismos días del mes anterior"
-                : " · comparado con el período anterior del mismo largo"
-              : " · sin comparación: no hay datos completos del período anterior"}
-        </span>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
+          No se pudo actualizar: {error}. Se muestran los últimos datos cargados.
+        </div>
+      )}
+
+      {actual.length === 0 && (
+        <div className={`${cardClass} p-10 text-center`}>
+          <div className="text-3xl">📭</div>
+          <p className="mt-2 text-sm font-bold text-primary">No hay pedidos con estos filtros en el período.</p>
+          <p className="text-xs text-muted-foreground">Prueba con otro período o quita algún filtro.</p>
+        </div>
+      )}
+
+      {/* Requiere atención */}
+      <div className={`${cardClass} flex flex-wrap items-center gap-2 px-4 py-3`}>
+        <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wide text-primary">Requiere atención</span>
+        {alertas.length === 0 ? (
+          <span className="rounded-full border border-success/30 bg-success-surface px-3 py-1 text-xs font-semibold text-success">
+            ✓ Todo en orden: sin pedidos atrasados ni urgentes abiertos
+          </span>
+        ) : (
+          alertas.map((a) => {
+            const clase = `rounded-full border px-3 py-1 text-xs font-bold ${alertaClase[a.tone]}`;
+            return a.onClick ? (
+              <button key={a.clave} type="button" onClick={a.onClick} className={`${clase} cursor-pointer hover:brightness-95`}>
+                {a.texto} →
+              </button>
+            ) : (
+              <span key={a.clave} className={clase}>
+                {a.texto}
+              </span>
+            );
+          })
+        )}
       </div>
 
       {/* KPIs del período */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Tile
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+        <KpiCard
           titulo="Pedidos creados"
           valor={num(m.creados)}
+          tone="accent"
           sub={`${m.urgentes} urgentes${pctUrgentes !== null ? ` (${num(pctUrgentes)}%)` : ""}`}
           ayuda="Pedidos registrados en el período (incluye anulados)."
+          serie={sp((p) => p.creados)}
           delta={mp && <Delta actual={m.creados} previo={mp.creados} neutro />}
         />
-        <Tile
+        <KpiCard
           titulo="Tiempo a bodega"
           valor={dias(m.diasBodegaMediana)}
+          tone="accent"
           sub={`mediana · el 90% llega en ${dias(m.diasBodegaP90)} o menos`}
           n={m.nBodega}
           ayuda="Días desde que se registra el pedido hasta que su última línea llega a bodega. Solo pedidos con todas las líneas ya recibidas."
+          serie={sp((p) => p.diasBodegaMediana)}
           delta={
             mp && (
               <Delta
@@ -668,81 +1093,203 @@ export default function KpisPanel() {
             )
           }
         />
-        <Tile
+        <KpiCard
           titulo="Llegó a bodega a tiempo"
           valor={porc(m.aTiempoBodega)}
+          tone="success"
+          progreso={m.aTiempoBodega}
           sub="recepción en bodega ≤ fecha de entrega pedida"
           n={m.nATiempoBodega}
           ayuda="Pedidos cuya última línea llegó a bodega a más tardar en la fecha de entrega pedida."
+          serie={sp((p) => p.aTiempoBodega)}
           delta={
             mp && (
-              <Delta
-                actual={m.aTiempoBodega}
-                previo={mp.aTiempoBodega}
-                unidad=" pp"
-                apagado={chica(m.nATiempoBodega, mp.nATiempoBodega)}
-              />
+              <Delta actual={m.aTiempoBodega} previo={mp.aTiempoBodega} unidad=" pp" apagado={chica(m.nATiempoBodega, mp.nATiempoBodega)} />
             )
           }
         />
-        <Tile
+        <KpiCard
           titulo="Entregado al solicitante a tiempo"
           valor={porc(m.aTiempoEntrega)}
+          tone="success"
+          progreso={m.aTiempoEntrega}
           sub="entrega al solicitante ≤ fecha de entrega pedida"
           n={m.nATiempoEntrega}
           ayuda="Pedidos con la fecha de entrega al solicitante registrada en todas sus líneas."
+          serie={sp((p) => p.aTiempoEntrega)}
           delta={
             mp && (
-              <Delta
-                actual={m.aTiempoEntrega}
-                previo={mp.aTiempoEntrega}
-                unidad=" pp"
-                apagado={chica(m.nATiempoEntrega, mp.nATiempoEntrega)}
-              />
+              <Delta actual={m.aTiempoEntrega} previo={mp.aTiempoEntrega} unidad=" pp" apagado={chica(m.nATiempoEntrega, mp.nATiempoEntrega)} />
             )
           }
         />
-        <Tile
+        <KpiCard
           titulo="Urgentes a tiempo"
           valor={porc(m.urgATiempoBodega)}
+          tone="brand"
+          progreso={m.urgATiempoBodega}
+          meta={META_URGENTES}
           sub={`mediana a bodega: ${dias(m.urgBodegaMediana)} · todos: ${porc(m.aTiempoBodega)}`}
           n={m.nUrgATiempo}
-          alerta={
-            m.urgATiempoBodega !== null && m.nUrgATiempo >= MIN_MUESTRA && m.urgATiempoBodega < META_URGENTES
-              ? `bajo la meta de ${META_URGENTES}%`
-              : undefined
-          }
+          alerta={urgBajoMeta ? `bajo la meta de ${META_URGENTES}%` : undefined}
           ayuda="Lo mismo que «Llegó a bodega a tiempo», solo para pedidos marcados como urgentes."
+          serie={sp((p) => p.urgATiempoBodega)}
           delta={
             mp && (
-              <Delta
-                actual={m.urgATiempoBodega}
-                previo={mp.urgATiempoBodega}
-                unidad=" pp"
-                apagado={chica(m.nUrgATiempo, mp.nUrgATiempo)}
-              />
+              <Delta actual={m.urgATiempoBodega} previo={mp.urgATiempoBodega} unidad=" pp" apagado={chica(m.nUrgATiempo, mp.nUrgATiempo)} />
             )
           }
         />
-        <Tile
+        <KpiCard
           titulo="Cantidades cumplidas"
           valor={porc(m.cumplimientoCantidades)}
+          tone="success"
+          progreso={m.cumplimientoCantidades}
           sub="recibido ÷ pedido, en pedidos completos o cerrados"
           n={m.nCumplimiento}
           ayuda="Qué parte de lo pedido se recibió en los pedidos ya terminados. Baja si se cierran pedidos con faltantes."
+          serie={sp((p) => p.cumplimientoCantidades)}
           delta={
             mp && (
-              <Delta
-                actual={m.cumplimientoCantidades}
-                previo={mp.cumplimientoCantidades}
-                unidad=" pp"
-                apagado={chica(m.nCumplimiento, mp.nCumplimiento)}
-              />
+              <Delta actual={m.cumplimientoCantidades} previo={mp.cumplimientoCantidades} unidad=" pp" apagado={chica(m.nCumplimiento, mp.nCumplimiento)} />
             )
           }
         />
       </div>
 
+      {/* Tendencia + estado */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Seccion
+          titulo="Tendencia mensual"
+          nota="Pedidos creados (barras) y % que llegó a bodega a tiempo (línea). No depende del período."
+          className="xl:col-span-8"
+          accion={
+            <Leyenda
+              items={[
+                { label: "Pedidos", tone: "accent" },
+                { label: "% a tiempo", tone: "slate", linea: true },
+              ]}
+            />
+          }
+        >
+          {mensual.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">Sin datos.</p>
+          ) : (
+            <ComboMensual
+              datos={mensual.slice(-12).map((p) => ({
+                mes: p.mes,
+                creados: p.creados,
+                pct: p.aTiempoBodega,
+                mediana: p.diasBodegaMediana,
+              }))}
+            />
+          )}
+        </Seccion>
+        <Seccion
+          titulo="Estado de los pedidos"
+          nota="Del período seleccionado. Clic en un estado para ver los pedidos."
+          className="xl:col-span-4"
+        >
+          <Dona
+            titulo="Pedidos por estado"
+            segmentos={(["pendiente", "parcial", "completo", "cerrado", "anulado"] as const).map((k) => ({
+              clave: k,
+              label: ESTADO_CHIP[k].label,
+              n: porEstado[k],
+              tone: ESTADO_CHIP[k].tone,
+            }))}
+            onElegir={(k) =>
+              setDetalle({
+                titulo: `Pedidos ${ESTADO_CHIP[k as Derivado["estado"]].label.toLowerCase()}s`,
+                sub: "Dentro del período seleccionado",
+                lista: actual.filter((d) => d.estado === k),
+                orden: k === "pendiente" || k === "parcial" ? "antiguos" : "recientes",
+              })
+            }
+          />
+        </Seccion>
+      </div>
+
+      {/* Volumen + pendientes */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Seccion
+          titulo="Pedidos creados en el período"
+          nota="Línea punteada = promedio. Los urgentes van en amarillo."
+          className="xl:col-span-8"
+          accion={
+            <Leyenda
+              items={[
+                { label: "Normales", tone: "accent" },
+                { label: "Urgentes", tone: "brand" },
+              ]}
+            />
+          }
+        >
+          <VolumenChart datos={serieVol} />
+        </Seccion>
+
+        <Seccion
+          titulo="Pendientes hoy"
+          nota="Foto actual de lo que falta recibir; no depende del período."
+          className="xl:col-span-4"
+        >
+          <div className="mb-4 grid grid-cols-3 gap-2">
+            {(
+              [
+                ["Abiertos", bk.lista.abiertos, "text-primary", "antiguos"],
+                ["Atrasados", bk.lista.atrasados, bk.atrasados > 0 ? "text-destructive" : "text-primary", "atraso"],
+                ["Urgentes", bk.lista.urgentes, "text-primary", "antiguos"],
+              ] as const
+            ).map(([t, lista, c, orden]) => (
+              <div key={t} className="rounded-xl bg-muted/60 px-3 py-2">
+                <div className="text-3xl font-extrabold leading-tight">
+                  <Clic
+                    n={lista.length}
+                    className={c}
+                    onClick={() => setDetalle({ titulo: `${t} hoy`, sub: "Pedidos sin recibir por completo", lista, orden })}
+                  >
+                    {lista.length}
+                  </Clic>
+                </div>
+                <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t}</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Antigüedad de los abiertos</div>
+          <ul className="mt-2 space-y-1.5">
+            {bk.edades.map((e, i) => {
+              const tone: Tone = i === 0 ? "success" : i === 1 ? "accent" : i === 2 ? "warning" : "destructive";
+              const maxEdad = Math.max(1, ...bk.edades.map((x) => x.n));
+              return (
+                <li key={e.label}>
+                  <button
+                    type="button"
+                    disabled={e.n === 0}
+                    onClick={() =>
+                      setDetalle({
+                        titulo: `Abiertos de ${e.label}`,
+                        sub: "Pedidos sin recibir por completo, según los días desde que se pidieron",
+                        lista: e.pedidos,
+                        orden: "antiguos",
+                      })
+                    }
+                    title={`${e.n} pedidos abiertos`}
+                    className="flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-xs transition-colors enabled:cursor-pointer enabled:hover:bg-brand/20"
+                  >
+                    <span className="w-20 shrink-0 text-muted-foreground">{e.label}</span>
+                    <div className="h-3 flex-1 rounded bg-muted">
+                      <div className={`h-3 rounded ${TONE_BG[tone]}`} style={{ width: `${(e.n / maxEdad) * 100}%` }} />
+                    </div>
+                    <span className="w-6 text-right font-bold tabular-nums">{e.n}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Seccion>
+      </div>
+
+      {/* Ciclo de compra */}
       {!ocsFalla && (
         <Seccion
           titulo="Ciclo de compra"
@@ -752,50 +1299,152 @@ export default function KpisPanel() {
               : "Cuánto tarda cada paso: pedido → OC → bodega → solicitante (mediana)."
           }
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Tile
-              titulo="Pedido → OC"
-              valor={dias(cic.pedidoAOC.mediana)}
-              sub={`el 90% se resuelve en ${dias(cic.pedidoAOC.p90)} o menos`}
-              n={cic.pedidoAOC.n}
-              ayuda="Días desde que se registra el pedido hasta la emisión de su OC. Solo pedidos con todas sus líneas ya en una OC."
-            />
-            <Tile
-              titulo="OC → bodega"
-              valor={dias(cic.ocABodega.mediana)}
-              sub={`el 90% llega en ${dias(cic.ocABodega.p90)} o menos`}
-              n={cic.ocABodega.n}
-              ayuda="Días desde la emisión de la OC hasta que la línea llega a bodega (por artículo recibido)."
-            />
-            <Tile
-              titulo="Bodega → solicitante"
-              valor={dias(cic.bodegaAEntrega.mediana)}
-              sub={`el 90% se entrega en ${dias(cic.bodegaAEntrega.p90)} o menos`}
-              n={cic.bodegaAEntrega.n}
-              ayuda="Días desde que llega el pedido a bodega hasta que se entrega al solicitante."
-            />
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+            <div className="xl:col-span-5">
+              <div className="mb-1 flex items-baseline justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  Ciclo completo típico
+                </span>
+                <span className="text-2xl font-extrabold text-primary">{totalCiclo > 0 ? dias(totalCiclo) : "—"}</span>
+              </div>
+              <div className="flex h-5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+                {totalCiclo > 0 &&
+                  etapas.map((x) => (
+                    <div
+                      key={x.clave}
+                      className={`${TONE_BG[x.tone]} h-full`}
+                      style={{ width: `${((x.e.mediana ?? 0) / totalCiclo) * 100}%` }}
+                      title={`${x.label}: ${dias(x.e.mediana)}`}
+                    />
+                  ))}
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">Suma de las medianas de cada paso.</p>
+              <ol className="mt-3 space-y-2">
+                {etapas.map((x, i) => (
+                  <li
+                    key={x.clave}
+                    className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2"
+                    title={x.label}
+                  >
+                    <span
+                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-extrabold ${TONE_BG[x.tone]} ${x.tone === "brand" ? "text-brand-foreground" : "text-white"}`}
+                    >
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-primary">{x.label}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        el 90% {x.txt} en {dias(x.e.p90)} o menos · n = {x.e.n}
+                      </div>
+                    </div>
+                    <div className="text-2xl font-extrabold text-primary">{dias(x.e.mediana)}</div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="xl:col-span-7">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  Proveedores: días de la OC a bodega
+                </span>
+                <Leyenda
+                  items={[
+                    { label: "Mediana", tone: "accent" },
+                    { label: "90% en", tone: "slate" },
+                  ]}
+                />
+              </div>
+              {cic.porProveedor.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  {cargandoOcs ? "Cargando…" : "Aún no hay artículos con OC recibidos en este período."}
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {cic.porProveedor.slice(0, 8).map((p) => (
+                    <li key={p.proveedor} className="grid grid-cols-[minmax(0,12rem)_1fr_auto] items-center gap-3 text-xs">
+                      <span className="truncate font-semibold text-card-foreground" title={p.proveedor}>
+                        {p.proveedor}
+                      </span>
+                      <div className="relative h-4 rounded bg-muted">
+                        <div
+                          className="absolute inset-y-0 left-0 rounded bg-secondary/25"
+                          style={{ width: `${((p.p90 ?? 0) / maxProv) * 100}%` }}
+                        />
+                        <div
+                          className="absolute inset-y-0 left-0 rounded bg-accent"
+                          style={{ width: `${((p.mediana ?? 0) / maxProv) * 100}%` }}
+                        />
+                      </div>
+                      <span className="whitespace-nowrap tabular-nums">
+                        <b className="text-primary">{dias(p.mediana)}</b>
+                        <span className="text-muted-foreground"> · 90%: {dias(p.p90)} · {p.n} art.</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
-          {cic.porProveedor.length > 0 && (
-            <div className="mt-4 overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-sm">
-                <caption className="bg-muted/60 px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                  Proveedores: días de la OC a bodega (de más lento a más rápido)
-                </caption>
-                <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-1.5">Proveedor</th>
-                    <th className="px-3 py-1.5 text-right">Artículos</th>
-                    <th className="px-3 py-1.5 text-right">Mediana</th>
-                    <th className="px-3 py-1.5 text-right">90% en</th>
+        </Seccion>
+      )}
+
+      {/* Mapa de calor + anulaciones */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Seccion
+          titulo="Dónde están los pedidos abiertos"
+          nota="Áreas × antigüedad. Más oscuro = más pedidos. Clic en una celda para verlos."
+          className="xl:col-span-8"
+        >
+          {calor.lista.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">No hay pedidos abiertos. 🎉</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] border-separate border-spacing-1 text-xs">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                    <th className="px-1 text-left font-semibold">Área</th>
+                    {bk.edades.map((e) => (
+                      <th key={e.label} className="px-1 text-center font-semibold">
+                        {e.label}
+                      </th>
+                    ))}
+                    <th className="px-1 text-right font-semibold">Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
-                  {cic.porProveedor.slice(0, 10).map((p) => (
-                    <tr key={p.proveedor}>
-                      <td className="px-3 py-1.5 font-medium">{p.proveedor}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums">{p.n}</td>
-                      <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{dias(p.mediana)}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{dias(p.p90)}</td>
+                <tbody>
+                  {calor.lista.map((f) => (
+                    <tr key={f.clave}>
+                      <td className="max-w-[200px] truncate px-1 py-1 font-semibold text-card-foreground" title={f.clave}>
+                        {f.clave}
+                      </td>
+                      {f.celdas.map((c, i) => {
+                        const a = c.length / calor.max;
+                        return (
+                          <td key={i} className="p-0">
+                            <button
+                              type="button"
+                              disabled={c.length === 0}
+                              onClick={() =>
+                                setDetalle({
+                                  titulo: `${f.clave} · ${bk.edades[i].label}`,
+                                  sub: "Pedidos abiertos",
+                                  lista: c,
+                                  orden: "antiguos",
+                                })
+                              }
+                              className="h-10 w-full rounded-lg text-sm font-bold tabular-nums transition-transform enabled:cursor-pointer enabled:hover:scale-[1.04]"
+                              style={{
+                                backgroundColor: c.length ? `rgba(3,105,161,${0.12 + a * 0.88})` : "var(--color-muted)",
+                                color: c.length ? (a > 0.45 ? "#fff" : "#0f172a") : "var(--color-muted-foreground)",
+                              }}
+                            >
+                              {c.length || "·"}
+                            </button>
+                          </td>
+                        );
+                      })}
+                      <td className="px-1 text-right font-extrabold tabular-nums text-primary">{f.pedidos.length}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -803,81 +1452,12 @@ export default function KpisPanel() {
             </div>
           )}
         </Seccion>
-      )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Estado actual */}
-        <Seccion
-          titulo="Pendientes hoy"
-          nota="Foto actual de los pedidos sin recibir por completo; no depende del período."
-          className="lg:col-span-2"
-        >
-          <div className="mb-4 grid grid-cols-3 gap-3">
-            {(
-              [
-                ["Abiertos", bk.lista.abiertos, "text-primary", "antiguos"],
-                ["Atrasados", bk.lista.atrasados, bk.atrasados > 0 ? "text-destructive" : "text-primary", "atraso"],
-                ["Urgentes", bk.lista.urgentes, "text-primary", "antiguos"],
-              ] as const
-            ).map(([t, lista, c, orden]) => (
-              <div key={t}>
-                <div className="text-2xl font-extrabold">
-                  <Clic
-                    n={lista.length}
-                    className={c}
-                    onClick={() =>
-                      setDetalle({
-                        titulo: `${t} hoy`,
-                        sub: "Pedidos sin recibir por completo",
-                        lista,
-                        orden,
-                      })
-                    }
-                  >
-                    {lista.length}
-                  </Clic>
-                </div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t}</div>
-              </div>
-            ))}
-          </div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Antigüedad de los abiertos
-          </div>
-          <ul className="mt-1.5 space-y-1.5">
-            {bk.edades.map((e) => (
-              <li key={e.label}>
-                <button
-                  type="button"
-                  disabled={e.n === 0}
-                  onClick={() =>
-                    setDetalle({
-                      titulo: `Abiertos de ${e.label}`,
-                      sub: "Pedidos sin recibir por completo, según los días desde que se pidieron",
-                      lista: e.pedidos,
-                      orden: "antiguos",
-                    })
-                  }
-                  title={`${e.n} pedidos abiertos`}
-                  className="flex w-full items-center gap-2 rounded text-left text-xs transition-colors enabled:cursor-pointer enabled:hover:bg-brand/20"
-                >
-                  <span className="w-20 shrink-0 text-muted-foreground">{e.label}</span>
-                  <div className="h-3 flex-1 rounded bg-muted">
-                    <div className="h-3 rounded bg-primary/70" style={{ width: `${(e.n / maxEdad) * 100}%` }} />
-                  </div>
-                  <span className="w-6 text-right font-semibold tabular-nums">{e.n}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Seccion>
-
-        {/* Anulaciones */}
-        <Seccion titulo="Anulaciones" nota="Pedidos anulados dentro del período.">
+        <Seccion titulo="Anulaciones" nota="Pedidos anulados dentro del período." className="xl:col-span-4">
           <div className="mb-3 flex items-baseline gap-2">
             <Clic
               n={m.anulados}
-              className="text-2xl font-extrabold text-primary"
+              className="text-4xl font-extrabold text-primary"
               onClick={() =>
                 setDetalle({
                   titulo: "Pedidos anulados",
@@ -889,16 +1469,26 @@ export default function KpisPanel() {
             >
               {m.anulados}
             </Clic>
-            <span className="text-xs text-muted-foreground">{pctAnulados !== null ? `${num(pctAnulados, 1)}% de los creados` : ""}</span>
+            <span className="text-xs text-muted-foreground">
+              {pctAnulados !== null ? `${num(pctAnulados, 1)}% de los creados` : ""}
+            </span>
           </div>
           {motivos.length === 0 ? (
             <p className="text-xs text-muted-foreground">Sin anulaciones en este período.</p>
           ) : (
-            <ul className="space-y-1.5 text-xs">
+            <ul className="space-y-2 text-xs">
               {motivos.map((x) => (
-                <li key={x.motivo} className="flex items-start justify-between gap-3">
-                  <span className="text-card-foreground">{x.motivo}</span>
-                  <span className="font-semibold tabular-nums">{x.n}</span>
+                <li key={x.motivo}>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-card-foreground">{x.motivo}</span>
+                    <span className="font-bold tabular-nums">{x.n}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 rounded-full bg-muted">
+                    <div
+                      className="h-1.5 rounded-full bg-destructive/70"
+                      style={{ width: `${(x.n / Math.max(1, motivos[0].n)) * 100}%` }}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -906,62 +1496,50 @@ export default function KpisPanel() {
         </Seccion>
       </div>
 
-      {/* Tendencia */}
-      {mensual.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <Seccion titulo="Pedidos por mes">
-            <BarrasMes
-              datos={mensual.map((p) => ({ mes: p.mes, valor: p.creados, detalle: `${p.creados} pedidos` }))}
-              max={maxMes}
-              formato={(n) => num(n)}
-            />
-          </Seccion>
-          <Seccion titulo="Tiempo a bodega por mes" nota="Mediana, en días.">
-            <BarrasMes
-              datos={mensual.map((p) => ({
-                mes: p.mes,
-                valor: p.diasBodegaMediana,
-                detalle: p.diasBodegaMediana === null ? "Sin datos" : `Mediana ${num(p.diasBodegaMediana, 1)} días`,
-              }))}
-              max={Math.max(1, ...mensual.map((p) => p.diasBodegaMediana ?? 0))}
-              formato={(n) => num(n, 1)}
-            />
-          </Seccion>
-          <Seccion titulo="A tiempo en bodega por mes" nota="% de pedidos medidos.">
-            <BarrasMes
-              datos={mensual.map((p) => ({
-                mes: p.mes,
-                valor: p.aTiempoBodega,
-                detalle: p.aTiempoBodega === null ? "Sin datos" : `${num(p.aTiempoBodega)}% a tiempo`,
-              }))}
-              max={100}
-              formato={(n) => `${num(n)}%`}
-            />
-          </Seccion>
-        </div>
-      )}
-
       {/* Rankings */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Seccion titulo="Por área" nota="Ordenado por cantidad de pedidos del período. Haz clic en un número para ver los pedidos.">
-          <TablaRanking titulo="Área" filas={porArea} onAbrir={setDetalle} />
-        </Seccion>
-        <Seccion titulo="Por centro de negocio" nota="Los 8 con más pedidos.">
-          <TablaRanking titulo="Centro" filas={porCentro} onAbrir={setDetalle} />
-        </Seccion>
-        <Seccion titulo="Por solicitante" nota="Los 8 con más pedidos.">
-          <TablaRanking titulo="Solicitante" filas={porSolicitante} onAbrir={setDetalle} />
-        </Seccion>
-        <Seccion titulo="Cómo leer estos números">
-          <ul className="list-disc space-y-1.5 pl-4 text-xs text-muted-foreground">
-            <li>Los tiempos y porcentajes «a tiempo» solo consideran pedidos con todas sus líneas ya recibidas y fecha de entrega pedida; <b>n</b> indica cuántos.</li>
-            <li>El pedido cuenta en el mes en que se registró, aunque se haya recibido después.</li>
-            <li>La fecha de llegada a bodega y la de entrega al solicitante se autocompletan con el día en que se registran en el panel: si se anotan tarde, el tiempo se ve mayor o menor al real.</li>
-            <li>Los pedidos anulados no entran en tiempos ni porcentajes.</li>
-            <li>Con menos de {MIN_MUESTRA} pedidos medidos, un solo pedido mueve el porcentaje varios puntos.</li>
-          </ul>
-        </Seccion>
-      </div>
+      <Seccion
+        titulo="Rankings"
+        nota="Ordenado por pedidos del período. Clic en un nombre para filtrar todo el tablero; en un número, para ver los pedidos."
+        accion={
+          <div className="inline-flex rounded-xl bg-muted p-1" role="tablist" aria-label="Agrupar por">
+            {(
+              [
+                ["area", "Área"],
+                ["centro", "Centro"],
+                ["solicitante", "Solicitante"],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={dim === k}
+                onClick={() => setDim(k)}
+                className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                  dim === k ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-primary"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <TablaRanking filas={rankings[dim]} filtrable onFiltrar={filtrarPor} onAbrir={setDetalle} />
+      </Seccion>
+
+      <details className={`${cardClass} group px-5 py-3`}>
+        <summary className="cursor-pointer text-sm font-extrabold text-primary">Cómo leer estos números</summary>
+        <ul className="mt-3 list-disc space-y-1.5 pl-4 text-xs text-muted-foreground">
+          <li>Los tiempos y porcentajes «a tiempo» solo consideran pedidos con todas sus líneas ya recibidas y fecha de entrega pedida; <b>n</b> indica cuántos.</li>
+          <li>El pedido cuenta en el mes en que se registró, aunque se haya recibido después.</li>
+          <li>La fecha de llegada a bodega y la de entrega al solicitante se autocompletan con el día en que se registran en el panel: si se anotan tarde, el tiempo se ve mayor o menor al real.</li>
+          <li>Los pedidos anulados no entran en tiempos ni porcentajes.</li>
+          <li>Con menos de {MIN_MUESTRA} pedidos medidos, un solo pedido mueve el porcentaje varios puntos.</li>
+          <li>Las variaciones (▲▼) comparan contra el período anterior; en verde si mejoran, en rojo si empeoran, en gris si son volúmenes o la muestra es chica. «pp» = puntos porcentuales.</li>
+          <li>Los filtros de área, centro, solicitante y urgentes aplican a todo el tablero, incluida la foto de pendientes y la tendencia mensual.</li>
+        </ul>
+      </details>
 
       {detalle && <PanelDetalle detalle={detalle} onCerrar={cerrar} />}
     </div>
