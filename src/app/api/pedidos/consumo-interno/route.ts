@@ -105,9 +105,13 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (conRecepcionOC && facturaNumero === undefined) {
+  if ((conRecepcionOC || conEntradaDirecta) && facturaNumero === undefined) {
     return NextResponse.json(
-      { error: "Indica el N° de la factura con que se recepcionan los artículos." },
+      {
+        error: conEntradaDirecta
+          ? "El N° de factura es obligatorio en costo directo: los valores los define la factura del proveedor."
+          : "Indica el N° de la factura con que se recepcionan los artículos.",
+      },
       { status: 400 }
     );
   }

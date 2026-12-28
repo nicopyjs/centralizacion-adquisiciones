@@ -2798,6 +2798,8 @@ function DialogoConsumo({
   const [otraOc, setOtraOc] = useState(false);
   const [ocsPedido, setOcsPedido] = useState<Record<string, InfoOC>>({});
   const [accion, setAccion] = useState<Accion>("pe_cd");
+  // Advertencia de costo directo: sale al abrir (parte en pe_cd) y cada vez que se vuelve a elegir.
+  const [avisoCostoDirecto, setAvisoCostoDirecto] = useState(true);
   // «Entra stock» por OC (rec*) o por ingreso directo sin OC (pe_cd, con
   // costo escrito a mano); solo "ci" consume stock que ya existía. pe_cd es
   // un paso único (entrada + gasto a la vez, ver nota en el endpoint), no
@@ -3005,8 +3007,12 @@ function DialogoConsumo({
       ...(conEntradaDirecta ? { costoUnitario: Number(costo(i)) } : {}),
     }));
     if (!bodega) return setError("Elige la bodega.");
-    if (conRecepcionOC && !factura.trim()) {
-      return setError("Indica el N° de la factura con que se recepcionan los artículos.");
+    if ((conRecepcionOC || conEntradaDirecta) && !factura.trim()) {
+      return setError(
+        conEntradaDirecta
+          ? "El N° de factura es obligatorio: en costo directo los valores los define la factura del proveedor."
+          : "Indica el N° de la factura con que se recepcionan los artículos."
+      );
     }
     if (conRecepcionOC && !oc) return setError("Elige la OC que vas a recepcionar.");
     if (ocBloquea) return setError("Revisa el aviso de la OC antes de continuar.");
@@ -3091,6 +3097,31 @@ function DialogoConsumo({
         aria-label="Recepción de OC y consumo interno en Defontana"
         className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl bg-card p-5 shadow-2xl outline-none"
       >
+        {avisoCostoDirecto && conEntradaDirecta && (
+          <div
+            className="fixed inset-0 z-[60] grid place-items-center bg-primary/60 p-4"
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <div role="alertdialog" aria-modal="true" aria-label="Advertencia de costo directo" className="w-full max-w-md rounded-2xl border-2 border-amber-400 bg-card p-5 shadow-2xl">
+              <p className="text-base font-extrabold text-amber-800">⚠ Advertencia</p>
+              <p className="mt-2 text-sm text-card-foreground">
+                Tener presente que para el ingreso de costos directos, los valores están definidos por la factura
+                emitida por el proveedor; en consecuencia, el N° de la factura es obligatorio.
+              </p>
+              <div className="mt-4 flex justify-end">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => setAvisoCostoDirecto(false)}
+                  className="inline-flex h-10 items-center rounded-lg bg-accent px-5 text-sm font-bold text-white hover:brightness-110"
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <h3 className="text-base font-extrabold text-primary">
           Inventario en Defontana · pedido {folioCorto(pedido.pedidoId)}
         </h3>
@@ -3118,6 +3149,7 @@ function DialogoConsumo({
             value={accion}
             onChange={(e) => {
               setAccion(e.target.value as Accion);
+              if (e.target.value === "pe_cd") setAvisoCostoDirecto(true);
               setError(null);
             }}
             disabled={enviando}
@@ -3143,7 +3175,7 @@ function DialogoConsumo({
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className={labelClass}>
-              No. DE FACTURA{conRecepcionOC ? "" : " (opcional)"}
+              No. DE FACTURA{conRecepcion ? "" : " (opcional)"}
             </span>
             <input
               type="text"
@@ -3159,6 +3191,7 @@ function DialogoConsumo({
                 }
               }}
               placeholder="Ej.: 4331"
+              required={conRecepcion}
               className={inputClass}
             />
           </label>
