@@ -11,7 +11,6 @@
 
 import type { MonedaDeOC, MonedaOC } from "@/lib/monedas";
 import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
-import { getCentrosNegocio } from "@/lib/centros";
 import type { PartidaDoc } from "@/lib/movimientos-contables";
 
 export type Ambiente = "pruebas" | "produccion";
@@ -1174,9 +1173,6 @@ export async function comprobanteContable(
   const primero = (f: (d: LineaVoucher) => string | null | undefined) =>
     (v.detail ?? []).map((d) => (f(d) ?? "").trim()).find(Boolean) ?? "";
   const codCentro = primero((d) => d.bussinessCenterId);
-  const nombreCentro = codCentro
-    ? ((await getCentrosNegocio().catch(() => [])).find((c) => c.codigo === codCentro)?.descripcion ?? "")
-    : "";
   const conNombre = (cod: string, lista: string[]) =>
     cod ? (lista.find((x) => x.split(" - ")[0].replace(/\s+/g, " ") === cod.replace(/\s+/g, " ")) ?? cod) : "";
   return {
@@ -1184,7 +1180,8 @@ export async function comprobanteContable(
     numero: String(v.header.number ?? numero),
     fecha: (v.header.date ?? "").slice(0, 10),
     comentario: (v.header.comment ?? "").trim(),
-    centro: codCentro ? (nombreCentro ? `${nombreCentro} · ${codCentro}` : codCentro) : "",
+    // Solo el código: el nombre lo agrega la ruta (centros.ts usa Google Sheets, solo servidor).
+    centro: codCentro,
     clasificador1: conNombre(primero((d) => d.classifier1Id), CLASIFICADORES_1),
     clasificador2: conNombre(primero((d) => d.classifier2Id), CLASIFICADORES_2),
     lineas,

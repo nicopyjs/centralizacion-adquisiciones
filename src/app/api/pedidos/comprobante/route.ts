@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { haySesion } from "@/lib/auth";
+import { getCentrosNegocio } from "@/lib/centros";
 import { comprobanteContable, comprobanteDeFactura } from "@/lib/defontana";
 
 /**
@@ -44,6 +45,10 @@ export async function GET(request: Request) {
     const comprobante = await comprobanteContable(tipo, numero, anio);
     if (!comprobante) {
       return NextResponse.json({ error: "Defontana no encontró ese comprobante." }, { status: 404 });
+    }
+    if (comprobante.centro) {
+      const nombre = (await getCentrosNegocio().catch(() => [])).find((c) => c.codigo === comprobante.centro)?.descripcion;
+      if (nombre) comprobante.centro = `${nombre} · ${comprobante.centro}`;
     }
     return NextResponse.json({ comprobante });
   } catch (err) {
