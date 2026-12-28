@@ -24,6 +24,7 @@ import {
   type LineaOC,
 } from "@/lib/defontana";
 import DialogoComprobante from "@/components/DialogoComprobante";
+import DialogoInventario from "@/components/DialogoInventario";
 import HistorialConsultas from "@/components/HistorialConsultas";
 import type { EventoConsulta } from "@/lib/oc-consultas";
 import BotonCrearArticulo, { DialogoCrearArticulo } from "@/components/BotonCrearArticulo";
@@ -6535,6 +6536,7 @@ function Detalle({
   const [creandoOC, setCreandoOC] = useState(false);
   const [verOC, setVerOC] = useState<{ oc: string; pedidoId?: string; solo?: "facturas" | "inventario" } | null>(null);
   const [verPago, setVerPago] = useState<string | null>(null);
+  const [verCI, setVerCI] = useState<number | null>(null);
   const [ocInfos, setOcInfos] = useState<Record<string, InfoOC>>({});
   const ocsAsociadas = Array.from(
     new Set(pedido.items.map((i) => i.ocAsociada).filter(Boolean))
@@ -7120,6 +7122,7 @@ function Detalle({
           onCerrar={() => setCreandoLinea(null)}
         />
       )}
+      {verCI !== null && <DialogoInventario tipo="CI" folio={verCI} onCerrar={() => setVerCI(null)} />}
       {verOC && (
         <DialogoDetalleOC oc={verOC.oc} pedidoId={verOC.pedidoId} solo={verOC.solo} onCerrar={() => setVerOC(null)} />
       )}
@@ -7310,6 +7313,21 @@ function Detalle({
                       </span>
                       )}
                     </div>
+                    {[...new Set([...it.consumoInterno.matchAll(/(?<![A-Z])CI-(\d+)/g)].map((m) => Number(m[1])))].length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {[...new Set([...it.consumoInterno.matchAll(/(?<![A-Z])CI-(\d+)/g)].map((m) => Number(m[1])))].map((folio) => (
+                          <button
+                            key={folio}
+                            type="button"
+                            onClick={() => setVerCI(folio)}
+                            title="Ver el detalle del consumo interno en Defontana"
+                            className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-[11px] font-bold text-white shadow-sm ring-1 ring-black/10 transition hover:brightness-110"
+                          >
+                            CI-{folio} · Ver detalle
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {it.anulado && it.motivoAnulacion && (
                       <p className="mt-1 max-w-[260px] text-xs font-medium text-destructive max-lg:max-w-none">
                         Motivo: {it.motivoAnulacion}

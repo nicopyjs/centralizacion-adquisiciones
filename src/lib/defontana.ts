@@ -2442,6 +2442,79 @@ export async function leerClasificadoresInventario(
   };
 }
 
+export type DocumentoInventario = {
+  tipo: string;
+  tipoNombre: string;
+  folio: number;
+  anio: number;
+  /** "YYYY-MM-DD" */
+  fecha: string;
+  estado: string;
+  bodegaOrigen: string;
+  bodegaDestino: string;
+  /** Código del centro de negocio (la ruta le agrega el nombre). */
+  centro: string;
+  clasificador1: string;
+  clasificador2: string;
+  glosa: string;
+  lineas: { codigo: string; descripcion: string; cantidad: number; precio: number }[];
+  total: number;
+};
+
+/**
+ * Detalle de un documento de inventario (CI, PE, PE_CD…): solo lectura, Inventory/GetDocument.
+ * Si no se conoce el año, se prueba el actual y los dos anteriores.
+ */
+export async function detalleDocumentoInventario(
+  tipo: string,
+  folio: number,
+  anio?: number
+): Promise<DocumentoInventario | null> {
+  const actual = new Date().getFullYear();
+  const anios = anio ? [anio] : [actual, actual - 1, actual - 2];
+  for (const a of anios) {
+    const g = await llamar<{
+      stockLoadOutputData?: {
+        documentTypeId?: string | null;
+        documentName?: string | null;
+        date?: string;
+        state?: string | null;
+        originStowageId?: string | null;
+        destinationStowageId?: string | null;
+        businessCenterId?: string | null;
+        gloss?: string | null;
+        analysis?: { businessCenter?: string | null; clasifier1?: string | null; clasifier2?: string | null } | null;
+        details?: { articleId?: string | null; productName?: string | null; description?: string | null; count?: number; price?: number }[] | null;
+      } | null;
+    }>(`/api/Inventory/GetDocument?DocumentTypeId=${encodeURIComponent(tipo)}&Folio=${folio}&FiscalYear=${a}`).catch(() => null);
+    const s = g?.stockLoadOutputData;
+    if (!s) continue;
+    const lineas = (s.details ?? []).map((d) => ({
+      codigo: (d.articleId ?? "").trim(),
+      descripcion: (d.productName ?? d.description ?? "").trim(),
+      cantidad: Number(d.count) || 0,
+      precio: Number(d.price) || 0,
+    }));
+    return {
+      tipo: s.documentTypeId ?? tipo,
+      tipoNombre: (s.documentName ?? "").trim(),
+      folio,
+      anio: a,
+      fecha: (s.date ?? "").slice(0, 10),
+      estado: (s.state ?? "").trim(),
+      bodegaOrigen: (s.originStowageId ?? "").trim(),
+      bodegaDestino: (s.destinationStowageId ?? "").trim(),
+      centro: (s.analysis?.businessCenter ?? s.businessCenterId ?? "").trim(),
+      clasificador1: (s.analysis?.clasifier1 ?? "").trim(),
+      clasificador2: (s.analysis?.clasifier2 ?? "").trim(),
+      glosa: (s.gloss ?? "").trim(),
+      lineas,
+      total: Math.round(lineas.reduce((x, l) => x + l.cantidad * l.precio, 0)),
+    };
+  }
+  return null;
+}
+
 export type ProductoDefontana = {
   code?: string;
   name?: string;
