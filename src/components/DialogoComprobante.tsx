@@ -10,6 +10,9 @@ type ComprobanteUI = {
   numero: string;
   fecha: string;
   comentario: string;
+  centro: string;
+  clasificador1: string;
+  clasificador2: string;
   lineas: {
     linea: number;
     cuenta: string;
@@ -118,6 +121,20 @@ export default function DialogoComprobante({
               <div>
                 <dt className={labelClass}>Fecha</dt>
                 <dd className="font-semibold tabular-nums">{fechaCL(datos.fecha)}</dd>
+              </div>
+            </dl>
+            <dl className="grid grid-cols-3 gap-3">
+              <div>
+                <dt className={labelClass}>Centro de negocio</dt>
+                <dd className="font-semibold">{datos.centro || "—"}</dd>
+              </div>
+              <div>
+                <dt className={labelClass}>Clasificador 1</dt>
+                <dd className="font-semibold">{datos.clasificador1 || "—"}</dd>
+              </div>
+              <div>
+                <dt className={labelClass}>Clasificador 2</dt>
+                <dd className="font-semibold">{datos.clasificador2 || "—"}</dd>
               </div>
             </dl>
             {datos.comentario && (

@@ -11,6 +11,7 @@
 
 import type { MonedaDeOC, MonedaOC } from "@/lib/monedas";
 import { CLASIFICADORES_1, CLASIFICADORES_2, clasificadorOC } from "@/lib/clasificadores";
+import { getCentrosNegocio } from "@/lib/centros";
 import type { PartidaDoc } from "@/lib/movimientos-contables";
 
 export type Ambiente = "pruebas" | "produccion";
@@ -1065,6 +1066,10 @@ export type ComprobanteContable = {
   /** "YYYY-MM-DD" */
   fecha: string;
   comentario: string;
+  /** Centro de negocio y clasificadores de las líneas ("" si ninguna los trae). */
+  centro: string;
+  clasificador1: string;
+  clasificador2: string;
   lineas: {
     linea: number;
     cuenta: string;
@@ -1165,11 +1170,23 @@ export async function comprobanteContable(
     numeroDoc: limpioNum(d.documentNumber) === "0" ? "" : limpioNum(d.documentNumber),
     vence: venceDe(d.documentExpirationDate),
   }));
+  // El centro y los clasificadores viven en las líneas (no en la cabecera): se toma el primero que venga.
+  const primero = (f: (d: LineaVoucher) => string | null | undefined) =>
+    (v.detail ?? []).map((d) => (f(d) ?? "").trim()).find(Boolean) ?? "";
+  const codCentro = primero((d) => d.bussinessCenterId);
+  const nombreCentro = codCentro
+    ? ((await getCentrosNegocio().catch(() => [])).find((c) => c.codigo === codCentro)?.descripcion ?? "")
+    : "";
+  const conNombre = (cod: string, lista: string[]) =>
+    cod ? (lista.find((x) => x.split(" - ")[0].replace(/\s+/g, " ") === cod.replace(/\s+/g, " ")) ?? cod) : "";
   return {
     tipo: v.header.voucherType ?? tipo,
     numero: String(v.header.number ?? numero),
     fecha: (v.header.date ?? "").slice(0, 10),
     comentario: (v.header.comment ?? "").trim(),
+    centro: codCentro ? (nombreCentro ? `${nombreCentro} · ${codCentro}` : codCentro) : "",
+    clasificador1: conNombre(primero((d) => d.classifier1Id), CLASIFICADORES_1),
+    clasificador2: conNombre(primero((d) => d.classifier2Id), CLASIFICADORES_2),
     lineas,
     totalDebe: lineas.reduce((a, l) => a + l.debe, 0),
     totalHaber: lineas.reduce((a, l) => a + l.haber, 0),
@@ -1313,6 +1330,9 @@ type LineaVoucher = {
   documentSeries?: string | null;
   documentNumber?: number | string | null;
   documentExpirationDate?: string | null;
+  bussinessCenterId?: string | null;
+  classifier1Id?: string | null;
+  classifier2Id?: string | null;
 };
 type VoucherCrudo = {
   header?: {
