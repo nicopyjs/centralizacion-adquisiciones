@@ -474,6 +474,8 @@ export async function POST(request: Request) {
               glosa,
               bodega,
               centroNegocio: centro,
+              clasificador1,
+              clasificador2,
               ocNumero,
               lineas: aConsumir.map((d) => ({
                 articleId: d.codigo,

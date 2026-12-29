@@ -166,6 +166,9 @@ export type ConsumoInternoInput = {
   centroNegocio: string;
   /** N° de la OC asociada (opcional); se manda como documento de referencia. */
   ocNumero?: number;
+  /** Clasificador 1 y 2 del pedido ("05 INT - Instalaciones"); van a AREA_TRAB / AREA_NEG del comprobante. */
+  clasificador1?: string;
+  clasificador2?: string;
   lineas: { articleId: string; cantidad: number; comentario?: string }[];
 };
 
@@ -173,8 +176,16 @@ export type ConsumoInternoInput = {
 export async function crearConsumoInterno(
   input: ConsumoInternoInput
 ): Promise<{ folio: number; tipo: string }> {
-  // Los CI que hace contabilidad no llevan clasificadores: solo centro.
-  const analysis = { businessCenter: input.centroNegocio };
+  // El CI es el que imputa el gasto al centro (ver PE), así que lleva también
+  // los clasificadores, igual que el PE_CD; sin ellos AREA_TRAB / AREA_NEG
+  // quedan vacíos en el comprobante contable.
+  const c1 = codigoClasificador(input.clasificador1);
+  const c2 = codigoClasificador(input.clasificador2);
+  const analysis = {
+    businessCenter: input.centroNegocio,
+    ...(c1 ? { clasifier1: c1 } : {}),
+    ...(c2 ? { clasifier2: c2 } : {}),
+  };
   const r = await llamar<{
     number?: number;
     documentType?: string;
