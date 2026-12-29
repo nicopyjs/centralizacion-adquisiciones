@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { haySesion } from "@/lib/auth";
 import { getCentrosNegocio } from "@/lib/centros";
-import { comprobanteContable, comprobanteDeFactura } from "@/lib/defontana";
+import { comprobanteContable, comprobanteDeFactura, detalleDocumentoInventario } from "@/lib/defontana";
 
 /**
  * Comprobante contable (solo lectura) de un movimiento de una OC, para verlo
  * desde el detalle de la OC en Gestión de Pedidos.
  *
  * GET ?tipo=INV_PE_CD&numero=292&anio=2026           (parte de entrada: ya se conoce el comprobante)
+ * GET ?ci=2387                                       (consumo interno: el comprobante INV_CI lleva el mismo número que el folio)
  * GET ?rut=99.574.860-6&documento=1947122&fecha=2026-11-27   (factura: se busca su comprobante)
  */
 export const maxDuration = 60;
@@ -21,6 +22,17 @@ export async function GET(request: Request) {
     let tipo = (q.get("tipo") ?? "").trim();
     let numero = Number(q.get("numero"));
     let anio = Number(q.get("anio"));
+
+    const ci = Number(q.get("ci"));
+    if (!tipo && Number.isInteger(ci) && ci > 0) {
+      const doc = await detalleDocumentoInventario("CI", ci);
+      if (!doc) {
+        return NextResponse.json({ error: "Defontana no encontró ese consumo interno." }, { status: 404 });
+      }
+      tipo = "INV_CI";
+      numero = ci;
+      anio = doc.anio;
+    }
 
     if (!tipo) {
       const rut = (q.get("rut") ?? "").trim();

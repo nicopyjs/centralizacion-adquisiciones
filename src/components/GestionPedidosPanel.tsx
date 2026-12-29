@@ -24,7 +24,6 @@ import {
   type LineaOC,
 } from "@/lib/defontana";
 import DialogoComprobante from "@/components/DialogoComprobante";
-import DialogoInventario from "@/components/DialogoInventario";
 import HistorialConsultas from "@/components/HistorialConsultas";
 import type { EventoConsulta } from "@/lib/oc-consultas";
 import BotonCrearArticulo, { DialogoCrearArticulo } from "@/components/BotonCrearArticulo";
@@ -7122,7 +7121,9 @@ function Detalle({
           onCerrar={() => setCreandoLinea(null)}
         />
       )}
-      {verCI !== null && <DialogoInventario tipo="CI" folio={verCI} onCerrar={() => setVerCI(null)} />}
+      {verCI !== null && (
+        <DialogoComprobante titulo={`CI ${verCI}`} consulta={`ci=${verCI}`} onCerrar={() => setVerCI(null)} />
+      )}
       {verOC && (
         <DialogoDetalleOC oc={verOC.oc} pedidoId={verOC.pedidoId} solo={verOC.solo} onCerrar={() => setVerOC(null)} />
       )}
@@ -7313,21 +7314,6 @@ function Detalle({
                       </span>
                       )}
                     </div>
-                    {[...new Set([...it.consumoInterno.matchAll(/(?<![A-Z])CI-(\d+)/g)].map((m) => Number(m[1])))].length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {[...new Set([...it.consumoInterno.matchAll(/(?<![A-Z])CI-(\d+)/g)].map((m) => Number(m[1])))].map((folio) => (
-                          <button
-                            key={folio}
-                            type="button"
-                            onClick={() => setVerCI(folio)}
-                            title="Ver el detalle del consumo interno en Defontana"
-                            className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-[11px] font-bold text-white shadow-sm ring-1 ring-black/10 transition hover:brightness-110"
-                          >
-                            CI-{folio} · Ver detalle
-                          </button>
-                        ))}
-                      </div>
-                    )}
                     {it.anulado && it.motivoAnulacion && (
                       <p className="mt-1 max-w-[260px] text-xs font-medium text-destructive max-lg:max-w-none">
                         Motivo: {it.motivoAnulacion}
@@ -7479,6 +7465,21 @@ function Detalle({
                       onKeyDown={enter}
                       placeholder="Opcional"
                     />
+                    {[...new Set([...it.consumoInterno.matchAll(/(?<![A-Z])CI-(\d+)/g)].map((m) => Number(m[1])))].length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {[...new Set([...it.consumoInterno.matchAll(/(?<![A-Z])CI-(\d+)/g)].map((m) => Number(m[1])))].map((folio) => (
+                          <button
+                            key={folio}
+                            type="button"
+                            onClick={() => setVerCI(folio)}
+                            title="Ver el comprobante contable del consumo interno"
+                            className="inline-flex items-center gap-1 rounded-md bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700 ring-1 ring-black/10 transition hover:bg-slate-300"
+                          >
+                            CI-{folio} · Ver contable
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td className="whitespace-nowrap py-2 pl-2 pr-4 text-right max-lg:col-span-2 max-lg:p-0 max-lg:text-left empty:hidden">
                     {sucia || guardando[it.fila] || guardado[it.fila] ? (
