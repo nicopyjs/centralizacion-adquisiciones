@@ -18,6 +18,7 @@ import {
   type PedidoKpi,
   type Periodo,
 } from "@/lib/kpis";
+import type { OCKpi } from "@/app/api/pedidos/kpi-oc/route";
 import {
   ComboMensual,
   Dona,
@@ -773,6 +774,52 @@ export default function KpisPanel() {
   const cargandoOcs = ocsDelPeriodo.some((o) => !(o in ocs));
   const cic = useMemo(() => ciclo(actual, ocs), [actual, ocs]);
 
+  // OC creadas y anuladas, leídas de Defontana (todas las áreas, no solo las de pedidos).
+  const [ocKpi, setOcKpi] = useState<OCKpi[] | null>(null);
+  const [ocKpiFalla, setOcKpiFalla] = useState(false);
+  useEffect(() => {
+    let vigente = true;
+    fetch("/api/pedidos/kpi-oc")
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!vigente) return;
+        if (!r.ok) setOcKpiFalla(true);
+        else setOcKpi(d.ocs as OCKpi[]);
+      })
+      .catch(() => vigente && setOcKpiFalla(true));
+    return () => {
+      vigente = false;
+    };
+  }, []);
+  const ocResumen = useMemo(() => {
+    if (!ocKpi) return null;
+    const ymd = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const rango = (p: Periodo | null) => {
+      const d = p ? ymd(p.desde) : "";
+      const h = p ? ymd(p.hasta) : "9999";
+      return ocKpi.filter((o) => o.fecha >= d && o.fecha <= h);
+    };
+    const resumen = (lista: OCKpi[]) => {
+      const anuladas = lista.filter((o) => o.estado === "Anulado");
+      return { creadas: lista.length, anuladas };
+    };
+    const a = resumen(rango(per));
+    const p = previoPer ? resumen(rango(previoPer)) : null;
+    const conMotivo = new Map<string, number>();
+    let sinMotivo = 0;
+    for (const o of a.anuladas) {
+      if (o.motivo) conMotivo.set(o.motivo, (conMotivo.get(o.motivo) ?? 0) + 1);
+      else sinMotivo++;
+    }
+    return {
+      ...a,
+      previo: p,
+      motivos: [...conMotivo.entries()].sort((x, y) => y[1] - x[1]),
+      sinMotivo,
+    };
+  }, [ocKpi, per, previoPer]);
+
   const m = useMemo(() => metricas(actual), [actual]);
   const mp = useMemo(() => (previo ? metricas(previo) : null), [previo]);
   const bk = useMemo(() => backlog(base), [base]);
@@ -1495,6 +1542,101 @@ export default function KpisPanel() {
           )}
         </Seccion>
       </div>
+
+      {/* OC creadas y anuladas */}
+      <Seccion
+        titulo="Órdenes de compra"
+        nota="Todas las OC emitidas en Defontana (cualquier área) dentro del período. No se ve afectado por los filtros de área, centro o solicitante."
+      >
+        {ocKpiFalla ? (
+          <p className="text-xs text-muted-foreground">No se pudieron leer las OC de Defontana. Recarga para reintentar.</p>
+        ) : !ocResumen ? (
+          <p className="text-xs text-muted-foreground">Consultando Defontana…</p>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Creadas</div>
+                  <div className="text-3xl font-extrabold text-primary">{num(ocResumen.creadas)}</div>
+                  <Delta actual={ocResumen.creadas} previo={ocResumen.previo?.creadas ?? null} neutro />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Anuladas</div>
+                  <div className="text-3xl font-extrabold text-primary">{num(ocResumen.anuladas.length)}</div>
+                  <Delta actual={ocResumen.anuladas.length} previo={ocResumen.previo?.anuladas.length ?? null} neutro />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">% anuladas</div>
+                  <div className="text-3xl font-extrabold text-primary">
+                    {ocResumen.creadas ? `${num((ocResumen.anuladas.length / ocResumen.creadas) * 100, 1)}%` : "—"}
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Motivos de anulación</div>
+                {ocResumen.anuladas.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Sin anulaciones en este período.</p>
+                ) : (
+                  <ul className="space-y-1 text-xs">
+                    {ocResumen.motivos.map(([motivo, n]) => (
+                      <li key={motivo} className="flex items-start justify-between gap-3">
+                        <span className="text-card-foreground">{motivo}</span>
+                        <span className="font-bold tabular-nums">{n}</span>
+                      </li>
+                    ))}
+                    {ocResumen.sinMotivo > 0 && (
+                      <li className="flex items-start justify-between gap-3 text-muted-foreground">
+                        <span title="Anuladas directo en Defontana o antes de que existiera el registro de motivos.">Sin motivo registrado</span>
+                        <span className="font-bold tabular-nums">{ocResumen.sinMotivo}</span>
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            </div>
+            <div className="max-h-72 overflow-auto rounded-lg border border-border">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-muted/80 text-left text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2">OC</th>
+                    <th className="px-3 py-2">Fecha</th>
+                    <th className="px-3 py-2">Proveedor</th>
+                    <th className="px-3 py-2 text-right">Total</th>
+                    <th className="px-3 py-2">Motivo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {ocResumen.anuladas.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">Sin OC anuladas.</td>
+                    </tr>
+                  ) : (
+                    ocResumen.anuladas.map((o) => (
+                      <tr key={o.numero}>
+                        <td className="px-3 py-2 font-semibold tabular-nums">{o.numero}</td>
+                        <td className="px-3 py-2 tabular-nums">{o.fecha.split("-").reverse().join("-")}</td>
+                        <td className="px-3 py-2">{o.proveedor || "—"}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">${num(o.total)}</td>
+                        <td className="px-3 py-2">
+                          {o.motivo ? (
+                            <>
+                              {o.motivo}
+                              {o.por && <span className="block text-[11px] text-muted-foreground">{o.por}</span>}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Seccion>
 
       {/* Rankings */}
       <Seccion

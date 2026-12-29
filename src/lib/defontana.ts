@@ -1726,6 +1726,53 @@ export async function ocsIngresadas(dias = 90): Promise<OCIngresada[]> {
   return out.sort((a, b) => b.numero - a.numero);
 }
 
+export type OCEmitida = {
+  numero: number;
+  /** "YYYY-MM-DD" */
+  fecha: string;
+  estado: string;
+  proveedor: string;
+  centro: string;
+  total: number;
+};
+
+/**
+ * Todas las OC emitidas entre dos fechas ("YYYY-MM-DD"), de cualquier estado y
+ * área (solo lectura, PurchaseOrder/List). Alimenta el KPI de OC creadas y anuladas.
+ */
+export async function ocsEmitidas(desde: string, hasta: string): Promise<OCEmitida[]> {
+  const out: OCEmitida[] = [];
+  for (let pagina = 0; pagina < 60; pagina++) {
+    const r = await llamar<{
+      success: boolean;
+      message?: string | null;
+      data?: {
+        number: number;
+        providerName?: string | null;
+        emissionDate?: string | null;
+        status?: string | null;
+        businessCenterId?: string | null;
+        totalLocalCurrency?: number | string | null;
+      }[];
+    }>(`/api/PurchaseOrder/List?FromDate=${desde}&ToDate=${hasta}&ItemsPerPage=100&Page=${pagina}&Status=0`);
+    if (!r.success) throw new Error(r.message || "No se pudieron leer las OC.");
+    for (const o of r.data ?? []) {
+      out.push({
+        numero: o.number,
+        fecha: (o.emissionDate ?? "").slice(0, 10),
+        estado: (o.status ?? "").trim(),
+        proveedor: (o.providerName ?? "").trim(),
+        centro: (o.businessCenterId ?? "").trim(),
+        // La lista entrega el total como texto con formato («$160,776»).
+        total: Number(String(o.totalLocalCurrency ?? "").replace(/[$,\s]/g, "")) || 0,
+      });
+    }
+    if ((r.data?.length ?? 0) < 100) break;
+  }
+  // Defontana a veces repite una OC en dos páginas.
+  return [...new Map(out.map((o) => [o.numero, o])).values()].sort((a, b) => b.numero - a.numero);
+}
+
 export type CondicionPago = { codigo: string; nombre: string };
 
 /**
