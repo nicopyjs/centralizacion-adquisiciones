@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { areasAprobador, puedeAprobar, puedeResponder } from "@/lib/aprobadores-oc";
 import { aprobarOC, detalleOC } from "@/lib/defontana";
 import { getGoogleEmail } from "@/lib/google-oauth";
-import { leerConsultas, leerHistorial } from "@/lib/oc-consultas";
+import { consultasVigentes, leerHistorial } from "@/lib/oc-consultas";
 import { cerrarOCAprobada, contarOCPorAprobar, listarOCPendientes, ocsPorAprobar } from "@/lib/oc-aprobacion";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
             iva: d.iva,
             total: d.total,
             moneda: d.moneda,
-            consultas: await leerConsultas(p.numero).catch(() => ({})),
+            consultas: await consultasVigentes(p.numero, d.lineas.map((l) => l.linea)).catch(() => ({})),
             historial: await leerHistorial(p.numero).catch(() => []),
             lineas: d.lineas.map((l) => ({
               linea: l.linea,
@@ -87,16 +87,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "OC no encontrada entre tus pendientes." }, { status: 404 });
     }
     const p = (await listarOCPendientes()).find((x) => x.numero === numero);
+    const d = await detalleOC(numero);
+    if (!d) return NextResponse.json({ error: "La OC no existe en Defontana." }, { status: 404 });
     // Con consultas abiertas no se aprueba: primero hay que marcarlas como aclaradas.
-    const abiertas = Object.keys(await leerConsultas(numero)).length;
+    // Las de artículos que ya no están en la OC no cuentan.
+    const abiertas = Object.keys(await consultasVigentes(numero, d.lineas.map((l) => l.linea))).length;
     if (abiertas > 0) {
       return NextResponse.json(
         { error: `La OC ${numero} tiene ${abiertas} artículo(s) en consulta. Márcalos como aclarados antes de aprobar.` },
         { status: 409 }
       );
     }
-    const d = await detalleOC(numero);
-    if (!d) return NextResponse.json({ error: "La OC no existe en Defontana." }, { status: 404 });
     // Si ya estaba aprobada (p. ej. desde Defontana), solo se cierra el aviso.
     if (d.estado === "Ingresado") await aprobarOC(numero);
     else if (d.estado === "Anulado") {

@@ -43,6 +43,32 @@ export async function leerConsultas(numero: number): Promise<Consultas> {
   return (await db().hgetall<Consultas>(k(numero))) ?? {};
 }
 
+/**
+ * Consultas abiertas de una OC que aún apuntan a un artículo de la OC. Si el
+ * gestor eliminó o cambió el artículo, la marca queda huérfana (no se ve en
+ * ningún renglón y bloquea la aprobación): se da por aclarada sola, con una nota
+ * en el historial.
+ */
+export async function consultasVigentes(numero: number, lineasDeLaOC: number[]): Promise<Consultas> {
+  const abiertas = await leerConsultas(numero);
+  const vigentes: Consultas = {};
+  for (const [linea, c] of Object.entries(abiertas)) {
+    if (lineasDeLaOC.includes(Number(linea))) {
+      vigentes[linea] = c;
+      continue;
+    }
+    await aclararConsulta(numero, Number(linea));
+    await registrarEvento(numero, {
+      tipo: "aclarado",
+      lineas: [Number(linea)],
+      por: "sistema",
+      ts: Date.now(),
+      texto: "El artículo consultado ya no está en la OC (se eliminó o se modificó), la consulta se cerró sola.",
+    });
+  }
+  return vigentes;
+}
+
 export async function marcarConsulta(
   numero: number,
   lineas: number[],
