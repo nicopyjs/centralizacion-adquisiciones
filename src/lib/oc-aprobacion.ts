@@ -60,6 +60,7 @@ export async function cerrarOCAprobada(p: OCPendiente, aprobadoPor?: string): Pr
       pdfOC: p.numero,
       correo: true,
       conAdquisiciones: true,
+      conGerencia: true,
       enviarDesde: desdeAprobador ? aprobadoPor : creador,
       ademas: desdeAprobador ? [creador] : [],
     }
