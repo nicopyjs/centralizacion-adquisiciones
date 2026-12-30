@@ -104,10 +104,33 @@ function sesionDeToken(token: string | undefined): Sesion | null {
   return esArea(area) ? { perfil, area } : null;
 }
 
-/** Sesión actual, o null si no hay sesión válida. */
+/**
+ * Sesión actual, o null si no hay sesión válida. La cookie dura 30 días, así que se
+ * contrasta con la lista de Usuarios: si a la cuenta le cambiaron el perfil o el área,
+ * manda la lista. Antes la página abría con el perfil viejo, la API respondía 401 y el
+ * navegador se quedaba recargando sin fin.
+ */
 export async function getSesion(): Promise<Sesion | null> {
   const store = await cookies();
-  return sesionDeToken(store.get(SESSION_COOKIE)?.value);
+  const sesion = sesionDeToken(store.get(SESSION_COOKIE)?.value);
+  if (!sesion) return null;
+  // (Imports dinámicos: usuarios.ts importa este archivo.)
+  const [{ getGoogleEmail }, { perfilDeEmail }] = await Promise.all([
+    import("@/lib/google-oauth"),
+    import("@/lib/usuarios"),
+  ]);
+  const email = await getGoogleEmail();
+  if (!email) return sesion;
+  const usuario = await perfilDeEmail(email);
+  if (!usuario) return null;
+  // El admin elige vista (Adquisiciones o un área): su cookie manda.
+  if (usuario.admin) return sesion;
+  if (usuario.perfil === "adquisiciones" || usuario.perfil === "proveedores") {
+    return { perfil: usuario.perfil, area: null };
+  }
+  if (sesion.area && usuario.areas.includes(sesion.area)) return sesion;
+  const area = usuario.areas[0];
+  return area ? { perfil: usuario.perfil, area } : null;
 }
 
 /** Perfil de la sesión actual, o null si no hay sesión válida. */
