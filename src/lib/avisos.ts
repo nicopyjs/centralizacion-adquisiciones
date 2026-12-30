@@ -237,8 +237,8 @@ export function listarNombres(nombres: string[], max = 3): string {
 
 /**
  * Correo aparte (fuera de la cadena del pedido) al supervisor que aprueba las OC
- * del área: la OC quedó «Ingresado» y hay que aprobarla en Defontana. Lleva el
- * PDF de la OC. Nunca lanza.
+ * del área: la OC quedó «Ingresado» y hay que aprobarla en Defontana. Gerencia va
+ * con copia. Lleva el PDF de la OC. Nunca lanza.
  */
 export async function avisarSupervisorOC(p: {
   numero: number;
@@ -257,7 +257,7 @@ export async function avisarSupervisorOC(p: {
     const intro = `Se creó la OC ${p.numero}${p.proveedor ? ` a ${p.proveedor}` : ""} del pedido ${p.folio} y está en estado «Ingresado»: falta tu aprobación en Defontana.`;
     await enviarCorreo(p.enviarDesde, {
       para: [para],
-      cc: [],
+      cc: [...new Set(GERENCIA_EMAILS)].filter((a) => a !== p.enviarDesde && a !== para),
       asunto: `Aprobar OC ${p.numero} · Pedido ${p.folio}`,
       texto: [
         "Estimado,",
