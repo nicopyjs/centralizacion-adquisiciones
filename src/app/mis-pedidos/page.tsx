@@ -18,12 +18,16 @@ export const dynamic = "force-dynamic";
 
 export default async function MisPedidosPage({
   searchParams,
+  pedidoAbierto,
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+  /** Folio de /mis-pedidos/<folio>: se abre su detalle. */
+  pedidoAbierto?: string;
 }) {
   // `?pedido=INT-27` (enlace del correo) lleva al pedido por aprobar.
   const { pedido } = await searchParams;
-  const pedidoInicial = (Array.isArray(pedido) ? pedido[0] : pedido)?.trim() || undefined;
+  const pedidoInicial =
+    pedidoAbierto || (Array.isArray(pedido) ? pedido[0] : pedido)?.trim() || undefined;
   const sesion = await getSesion();
   if (!sesion) {
     return (
@@ -38,7 +42,9 @@ export default async function MisPedidosPage({
     if ((await perfilDeEmail(await getGoogleEmail()))?.admin) {
       return <CambiarVistaAdmin destino="area" />;
     }
-    redirect("/gestion-pedidos");
+    redirect(
+      pedidoAbierto ? `/gestion-pedidos?pedido=${encodeURIComponent(pedidoAbierto)}` : "/gestion-pedidos"
+    );
   }
 
   const area = areaLabel(sesion.area);
@@ -63,7 +69,7 @@ export default async function MisPedidosPage({
         </div>
       </header>
       <AprobacionPedidos pedidoInicial={pedidoInicial} />
-      <MisPedidosPanel />
+      <MisPedidosPanel pedidoAbierto={pedidoAbierto} />
     </div>
   );
 }

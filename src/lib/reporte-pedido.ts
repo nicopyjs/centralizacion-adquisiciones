@@ -33,6 +33,7 @@ export type ReportePedido = {
   area: string;
   centro: string;
   solicitante: string;
+  presupuesto: string;
   fechaPedido: string;
   lineas: LineaReporte[];
   /** Datos de cada OC en Defontana; null si no se pudo leer. */
@@ -50,7 +51,7 @@ function marcasDe(consumo: string): string[] {
 
 /** null si el pedido no existe o no tiene artículos vigentes. */
 export async function armarReporte(folio: string): Promise<ReportePedido | null> {
-  const filas = (await readRange(articulosSheetId(), "Pedidos!A2:AA")).filter(
+  const filas = (await readRange(articulosSheetId(), "Pedidos!A2:AB")).filter(
     (f) => str(f[0]) === folio
   );
   if (filas.length === 0) return null;
@@ -86,6 +87,7 @@ export async function armarReporte(folio: string): Promise<ReportePedido | null>
     area: str(cab[3]),
     centro: str(cab[4]),
     solicitante: str(cab[2]),
+    presupuesto: filas.map((f) => str(f[27])).find(Boolean) ?? "",
     fechaPedido: str(cab[1]).slice(0, 10),
     lineas,
     ocs,
@@ -165,6 +167,7 @@ export function textoReporte(r: ReportePedido, comentario: string): string {
     "",
     `Estado del pedido ${r.folio} (${r.centro}): ${s.estado}. ` +
       `${s.completas} de ${r.lineas.length} artículos completos.`,
+    ...(r.presupuesto ? [`N° de presupuesto: ${r.presupuesto}`] : []),
     ...(comentario ? ["", comentario] : []),
   ];
   const llegaron = r.lineas.filter((l) => l.recibida > 0);
@@ -290,6 +293,7 @@ export function htmlReporte(
     filas: [
       ["Centro de negocio", r.centro],
       ["Solicitante", r.solicitante],
+      ...(r.presupuesto ? [["N° presupuesto", r.presupuesto] as [string, string]] : []),
       ["Pedido del", fecha(r.fechaPedido)],
     ],
     introduccion: comentario || undefined,

@@ -48,6 +48,7 @@ export type PedidoPorAprobar = {
   fechaEntrega: string;
   despacho: string;
   comentario: string;
+  presupuesto: string;
   urgente: boolean;
   estado: EstadoAprobacion;
   motivoRechazo: string;
@@ -79,7 +80,7 @@ async function leerPendientes(areas: Set<string>): Promise<PedidoPorAprobar[]> {
     (await getSpreadsheetMeta(sheetId)).sheets.some((s) => s.properties.title === PEDIDOS_SHEET)
   );
   if (!hayPedidos) return [];
-  const rows = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:Z`);
+  const rows = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:AB`);
   const porPedido = new Map<string, PedidoPorAprobar>();
   rows.forEach((row, i) => {
     const pedidoId = str(row[0]);
@@ -96,6 +97,7 @@ async function leerPendientes(areas: Set<string>): Promise<PedidoPorAprobar[]> {
         fechaEntrega: str(row[6]),
         despacho: str(row[9]),
         comentario: str(row[15]),
+        presupuesto: str(row[27]),
         urgente: ["si", "sí", "s", "1", "true", "urgente"].includes(
           str(row[19]).toLowerCase()
         ),
@@ -169,7 +171,7 @@ export async function POST(request: Request) {
 
   const sheetId = articulosSheetId();
   try {
-    const rows = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:Z`);
+    const rows = await readRange(sheetId, `${PEDIDOS_SHEET}!A2:AB`);
     const lineasPedido = rows
       .map((r, i) => ({ r, fila: i + 2 }))
       .filter((x) => str(x.r[0]) === pedidoId);
@@ -268,6 +270,7 @@ export async function POST(request: Request) {
         despacho: str(cab[9]),
         fechaEntrega: str(cab[6]),
         comentario: str(cab[15]),
+        presupuesto: str(cab[27]),
         urgente: ["si", "sí", "s", "1", "true", "urgente"].includes(str(cab[19]).toLowerCase()),
         lineas: lineasFinales,
         cambios,

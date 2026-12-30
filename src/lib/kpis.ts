@@ -11,6 +11,7 @@ export type PedidoKpi = {
   solicitante: string;
   area: string;
   centroNegocio: string;
+  presupuesto?: string;
   /** Fecha de entrega pedida, texto "DD-MM-AA". */
   fechaEntrega: string;
   urgente: boolean;

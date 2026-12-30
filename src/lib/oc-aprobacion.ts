@@ -171,6 +171,8 @@ export type OCPorAprobar = {
   creadaPor: string;
   /** Quien hizo el pedido (columna «Solicitante» de la planilla). */
   solicitante: string;
+  /** N° de presupuesto del pedido; vacío si no tiene. */
+  presupuesto: string;
   /** Área del pedido según la planilla; vacío si el folio no está en ella. */
   areaPedido: string;
   ts: number;
@@ -184,13 +186,18 @@ export type OCPorAprobar = {
 export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
   const [ingresadas, registro] = await Promise.all([ocsIngresadas(90), listarOCPendientes()]);
   const reg = new Map(registro.map((p) => [p.numero, p]));
-  const filas = await readRange(articulosSheetId(), "Pedidos!A2:D").catch(() => []);
-  const pedidoDe = new Map(
-    filas.map((f) => [
-      String(f[0] ?? "").trim(),
-      { solicitante: String(f[2] ?? "").trim(), area: String(f[3] ?? "").trim() },
-    ])
-  );
+  const filas = await readRange(articulosSheetId(), "Pedidos!A2:AB").catch(() => []);
+  const pedidoDe = new Map<string, { solicitante: string; area: string; presupuesto: string }>();
+  for (const f of filas) {
+    const id = String(f[0] ?? "").trim();
+    // Un pedido tiene varias filas: basta que una traiga el presupuesto.
+    const presupuesto = String(f[27] ?? "").trim() || pedidoDe.get(id)?.presupuesto || "";
+    pedidoDe.set(id, {
+      solicitante: String(f[2] ?? "").trim(),
+      area: String(f[3] ?? "").trim(),
+      presupuesto,
+    });
+  }
   const lista = ingresadas
     .map((o): OCPorAprobar => {
       const p = reg.get(o.numero);
@@ -200,6 +207,7 @@ export async function ocsPorAprobar(areas: string[]): Promise<OCPorAprobar[]> {
         area: p?.area || areaDeCentro(o.centro),
         folio,
         solicitante: pedidoDe.get(folio)?.solicitante ?? "",
+        presupuesto: pedidoDe.get(folio)?.presupuesto ?? "",
         areaPedido: pedidoDe.get(folio)?.area ?? "",
         proveedor: o.proveedor,
         centro: o.centro,

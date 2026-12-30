@@ -363,7 +363,10 @@ function PanelDetalle({ detalle, onCerrar }: { detalle: Detalle; onCerrar: () =>
                 <div className="mt-1 text-xs font-medium text-card-foreground">
                   {d.p.solicitante || "—"} · {d.p.area || "—"}
                 </div>
-                <div className="text-xs text-muted-foreground">{d.p.centroNegocio || "—"}</div>
+                <div className="text-xs text-muted-foreground">
+                  {d.p.centroNegocio || "—"}
+                  {d.p.presupuesto ? ` · Presupuesto ${d.p.presupuesto}` : ""}
+                </div>
                 <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
                   <span>
                     Pedido: <b className="text-card-foreground">{fecha(d.creado)}</b>
@@ -583,12 +586,12 @@ const csv = (v: string | number | boolean | null) => `"${String(v ?? "").replace
 
 function exportarCsv(ds: Derivado[]) {
   const cab = [
-    "Pedido", "Fecha pedido", "Solicitante", "Área", "Centro de negocio", "Estado", "Urgente",
+    "Pedido", "Fecha pedido", "Solicitante", "Área", "Centro de negocio", "N° presupuesto", "Estado", "Urgente",
     "Entrega pedida", "Días a bodega", "A tiempo en bodega", "A tiempo al solicitante", "Días de atraso",
   ];
   const filas = ds.map((d) => [
     d.p.pedidoId, d.creado.toISOString().slice(0, 10), d.p.solicitante, d.p.area, d.p.centroNegocio,
-    ESTADO_CHIP[d.estado].label, d.p.urgente ? "Sí" : "No",
+    d.p.presupuesto ?? "", ESTADO_CHIP[d.estado].label, d.p.urgente ? "Sí" : "No",
     d.prometida ? d.prometida.toISOString().slice(0, 10) : "", d.diasBodega,
     d.aTiempoBodega === null ? "" : d.aTiempoBodega ? "Sí" : "No",
     d.aTiempoEntrega === null ? "" : d.aTiempoEntrega ? "Sí" : "No", d.diasAtraso,

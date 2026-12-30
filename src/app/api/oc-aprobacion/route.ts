@@ -29,6 +29,7 @@ export async function GET(request: Request) {
             area: p.area,
             creadaPor: p.creadaPor,
             solicitante: p.solicitante,
+            presupuesto: p.presupuesto,
             ts: p.ts,
             proveedor: d.proveedor || p.proveedor,
             centro: d.centro || p.centro,

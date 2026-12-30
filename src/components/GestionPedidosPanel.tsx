@@ -877,6 +877,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
         p.solicitante,
         p.area,
         p.centroNegocio,
+        p.presupuesto,
         ...p.items.flatMap((it) => [it.nombre, it.codigo, it.ocAsociada, provPorOC[it.ocAsociada]]),
       ].join(" ");
       return normalizar(texto).includes(q);
@@ -971,7 +972,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
       return /[;"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
     };
     const cab = [
-      "Pedido", "Fecha pedido", "Solicitante", "Área", "Centro de negocio", "Estado pedido",
+      "Pedido", "Fecha pedido", "Solicitante", "Área", "Centro de negocio", "N° presupuesto", "Estado pedido",
       "Urgente", "Entrega comprometida", "Artículo", "Código", "Pedido (unid.)", "Recibido (unid.)",
       "Estado artículo", "OC", "Proveedor OC", "Estado OC",
     ];
@@ -984,6 +985,7 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
           p.solicitante,
           p.area,
           p.centroNegocio,
+          p.presupuesto ?? "",
           ESTADOS[estadoDe(p)].label,
           p.urgente ? "Sí" : "No",
           formatFechaEntrega(p.fechaEntrega),
@@ -2140,6 +2142,11 @@ export default function GestionPedidosPanel({ pedidoInicial }: { pedidoInicial?:
                           </span>
                         )}
                       </div>
+                      {p.presupuesto && (
+                        <div className="mt-0.5 truncate text-[11px] font-semibold text-secondary">
+                          Presupuesto {p.presupuesto}
+                        </div>
+                      )}
                       {ocsDe.length > 0 && (
                         <div className="mt-0.5 truncate text-[11px] font-semibold text-accent">
                           OC {ocsDe.join(" · ")}
@@ -6670,6 +6677,7 @@ function Detalle({
         </>
       ),
     },
+    ...(pedido.presupuesto ? [{ label: "N° presupuesto", valor: pedido.presupuesto }] : []),
     { label: "Despacho", valor: pedido.despacho || "—" },
     {
       label: "Entrega comprometida",
@@ -6720,7 +6728,6 @@ function Detalle({
     },
     { label: "Clasificador 1", valor: pedido.clasificador1 || "—" },
     { label: "Clasificador 2", valor: pedido.clasificador2 || "—" },
-    ...(pedido.presupuesto ? [{ label: "N° presupuesto", valor: pedido.presupuesto }] : []),
   ];
 
   return (

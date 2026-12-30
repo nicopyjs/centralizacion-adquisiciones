@@ -109,6 +109,7 @@ export async function avisarAprobacion(p: {
   despacho: string;
   fechaEntrega: string;
   comentario: string;
+  presupuesto: string;
   urgente: boolean;
   lineas: LineaAprobada[];
   cambios: string[];
@@ -138,6 +139,7 @@ export async function avisarAprobacion(p: {
           ["Aprobado por", p.aprobador],
           ["Área", p.area],
           ["Centro de Costo", p.centro],
+          ...(p.presupuesto ? [["N° presupuesto", p.presupuesto] as [string, string]] : []),
           ["Clasificador 1", p.clasificador1],
           ["Clasificador 2", p.clasificador2],
           ["Despacho", p.despacho],
@@ -163,6 +165,7 @@ export async function avisarAprobacion(p: {
         `Aprobado por: ${p.aprobador}`,
         `Área: ${p.area}`,
         `Centro de Costo: ${p.centro}`,
+        ...(p.presupuesto ? [`N° presupuesto: ${p.presupuesto}`] : []),
         `Clasificador 1: ${p.clasificador1}`,
         `Clasificador 2: ${p.clasificador2}`,
         `Despacho: ${p.despacho}`,

@@ -18,6 +18,8 @@ const TABS_BASE = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  // Solo la sección: abrir un pedido (/mis-pedidos/<folio>) no vuelve a pedir los avisos.
+  const seccion = pathname.split("/")[1];
   // Cada perfil ve solo su sección; sin sesión aparecen ambas.
   const [perfil, setPerfil] = useState<string | null>(null);
   const [admin, setAdmin] = useState(false);
@@ -51,7 +53,7 @@ export default function Navbar() {
     return () => {
       cancelado = true;
     };
-  }, [pathname]);
+  }, [seccion]);
   // OC esperando aprobación (solo para quienes pueden verlas): insignia en «Aprobación».
   const [ocPorAprobar, setOcPorAprobar] = useState(0);
   useEffect(() => {
@@ -70,7 +72,7 @@ export default function Navbar() {
       cancelado = true;
       clearInterval(t);
     };
-  }, [aprobadorOC, pathname]);
+  }, [aprobadorOC, seccion]);
   // Campanita: avisos personales (p. ej. «se aprobó tu OC»).
   type Aviso = { id: string; texto: string; ts: number; href?: string; leida: boolean };
   const [avisos, setAvisos] = useState<Aviso[]>([]);
@@ -87,7 +89,7 @@ export default function Navbar() {
     return () => {
       cancelado = true;
     };
-  }, [pathname, anonimo]);
+  }, [seccion, anonimo]);
   const sinLeer = avisos.filter((a) => !a.leida).length;
   const alternarCampana = () => {
     const abrir = !campanaAbierta;

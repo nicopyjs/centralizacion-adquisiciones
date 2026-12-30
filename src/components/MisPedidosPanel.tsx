@@ -37,6 +37,7 @@ type Pedido = {
   clasificador2: string;
   despacho: string;
   comentario: string;
+  presupuesto?: string;
   urgente: boolean;
   estadoManual?: "" | "cerrado" | "anulado";
   motivoEstado?: string;
@@ -708,6 +709,24 @@ function LineaTiempo({ p, ocs }: { p: Pedido; ocs: Record<string, InfoOC | null>
   );
 }
 
+function CopiarLink({ folio, className }: { folio: string; className: string }) {
+  const [copiado, setCopiado] = useState<string | null>(null);
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/mis-pedidos/${encodeURIComponent(folio)}`);
+      setCopiado(folio);
+      setTimeout(() => setCopiado(null), 1500);
+    } catch {
+      // Sin permiso de portapapeles queda la dirección del navegador, que es la misma.
+    }
+  }
+  return (
+    <button type="button" onClick={copiar} className={className} title="Copiar link del pedido" aria-label="Copiar link del pedido">
+      {copiado === folio ? "✓" : "🔗"}
+    </button>
+  );
+}
+
 /** Detalle del pedido en un panel lateral; ↑ ↓ cambian de pedido y Esc lo cierra. */
 function PanelPedido({
   p,
@@ -808,6 +827,9 @@ function PanelPedido({
               <p className="mt-0.5 truncate text-sm font-semibold text-card-foreground">
                 {p.centroNegocio || p.centroCodigo || "—"}
               </p>
+              {p.presupuesto && (
+                <p className="text-xs font-semibold text-secondary">Presupuesto {p.presupuesto}</p>
+              )}
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <ChipsOC p={p} max={8} />
               </div>
@@ -817,6 +839,7 @@ function PanelPedido({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              <CopiarLink folio={p.pedidoId} className={navBtn} />
               {posicion && (
                 <span className="mr-1 hidden text-[11px] text-muted-foreground sm:inline">
                   {posicion.n} de {posicion.total}
@@ -851,6 +874,7 @@ function PanelPedido({
           <dl className="grid gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid-cols-2">
             <Dato label="Pedido hecho">{formatFecha(p.fecha)}</Dato>
             <Dato label="Entrega solicitada">{formatFecha(p.fechaEntrega)}</Dato>
+            {p.presupuesto && <Dato label="N° presupuesto">{p.presupuesto}</Dato>}
             <Dato label="Despacho">{p.despacho || "—"}</Dato>
             <Dato label="Comentario">{p.comentario || "—"}</Dato>
             {p.motivoEstado && <Dato label="Motivo del estado">{p.motivoEstado}</Dato>}
@@ -881,7 +905,7 @@ function PanelPedido({
   );
 }
 
-export default function MisPedidosPanel() {
+export default function MisPedidosPanel({ pedidoAbierto }: { pedidoAbierto?: string }) {
   const router = useRouter();
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -911,7 +935,8 @@ export default function MisPedidosPanel() {
   const [extra, setExtra] = useState<Extra>("");
   const refBusqueda = useRef<HTMLInputElement>(null);
   const [visibles, setVisibles] = useState(POR_PAGINA);
-  const [detalleId, setDetalleId] = useState<string | null>(null);
+  // Se puede llegar con un pedido ya abierto (/mis-pedidos/RCT-113).
+  const [detalleId, setDetalleId] = useState<string | null>(pedidoAbierto ?? null);
   const [noLeidos, refrescarNoLeidos] = useChatNoLeidos();
   // Estado de las OC de los pedidos abiertos (undefined = aún no se pide, null = no disponible).
   const [ocInfos, setOcInfos] = useState<Record<string, InfoOC | null>>({});
@@ -983,6 +1008,12 @@ export default function MisPedidosPanel() {
       });
   }, [detalleId, pedidos]);
 
+  // La barra de direcciones sigue al pedido abierto, para poder copiar su link.
+  useEffect(() => {
+    const ruta = detalleId ? `/mis-pedidos/${encodeURIComponent(detalleId)}` : "/mis-pedidos";
+    if (window.location.pathname !== ruta) window.history.replaceState(null, "", ruta);
+  }, [detalleId]);
+
   // «/» enfoca el buscador (salvo que ya se esté escribiendo en un campo).
   useEffect(() => {
     const alTeclear = (ev: KeyboardEvent) => {
@@ -1049,6 +1080,7 @@ export default function MisPedidosPanel() {
             p.centroNegocio,
             p.centroCodigo,
             p.comentario,
+            p.presupuesto,
             ...(p.etiquetas ?? []),
             ...p.items.map((it) => it.nombre),
           ].join(" ")
@@ -1674,6 +1706,11 @@ export default function MisPedidosPanel() {
           )}
         </div>
       )}
+      {!cargando && !error && detalleId && !pedidoDetalle && (
+        <p role="alert" className="rounded-xl border border-warning/40 bg-warning-surface px-4 py-3 text-sm text-card-foreground">
+          El pedido <b>{detalleId}</b> no aparece en la lista de esta área. Revisa el folio, cambia de área arriba o, si aún espera aprobación, búscalo en los pedidos por aprobar.
+        </p>
+      )}
       {!cargando && !error && lista.length === 0 && (
         <p className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
           {pedidos.length === 0
@@ -1743,6 +1780,7 @@ export default function MisPedidosPanel() {
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {p.solicitante || "—"}
+                      {p.presupuesto ? ` · Presupuesto ${p.presupuesto}` : ""}
                     </span>
                   </span>
                   <span className="col-span-2 flex flex-wrap items-center gap-1.5 lg:col-span-1 lg:justify-end">

@@ -106,6 +106,7 @@ function Tarjeta({
           <p className="text-xs text-muted-foreground">
             Entrega solicitada: {formatFecha(pedido.fechaEntrega)}
             {pedido.despacho ? ` · ${pedido.despacho}` : ""}
+            {pedido.presupuesto ? ` · Presupuesto ${pedido.presupuesto}` : ""}
           </p>
         </div>
       </header>
