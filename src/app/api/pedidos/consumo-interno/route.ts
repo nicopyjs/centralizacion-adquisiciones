@@ -5,8 +5,11 @@ import {
   ESTADOS_OC_ASOCIABLES,
   ambienteDefontana,
   listarBodegas,
+  buscarIngresoDuplicado,
   crearConsumoInterno,
   crearParteEntradaCostoDirecto,
+  facturasDeProveedor,
+  netoFacturaDeOC,
   problemasPorRecibir,
   repartirEnLineas,
   problemasRecepcion,
@@ -14,6 +17,7 @@ import {
   recepcionarOC,
 } from "@/lib/defontana";
 import { avisarAlSolicitante } from "@/lib/avisos";
+import { soltarCandado, tomarCandado } from "@/lib/candado";
 import { yaConsumido, yaRecepcionado } from "@/lib/marcas-inventario";
 import {
   articulosSheetId,
@@ -298,6 +302,19 @@ export async function POST(request: Request) {
         );
       }
     }
+    // La factura tiene que ser del proveedor de la OC (no basta con que exista).
+    // Si Defontana no responde para listarlas, no se bloquea: ya rigen los demás controles.
+    if (oc && facturaNumero && (conRecepcionOC || conEntradaDirecta)) {
+      const lista = await facturasDeProveedor(oc.proveedorRut).catch(() => null);
+      if (lista && !lista.some((f) => f.numero === facturaNumero)) {
+        return NextResponse.json(
+          {
+            error: `La factura ${facturaNumero} no figura entre las facturas de ${oc.proveedorNombre} (proveedor de la OC ${oc.numero}). Elígela de la lista; si es muy antigua o contabilidad aún no la ingresa, avisa a Adquisiciones.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
     const pedido = detalle.map((d) => ({
       codigo: d.codigo,
       nombre: d.nombre,
@@ -406,6 +423,73 @@ export async function POST(request: Request) {
     let folioEntrada: number | undefined;
     if (conEntradaDirecta) {
       const costoPorFila = new Map(lineas.map((l) => [l.fila, l.costoUnitario as number]));
+      const lineasPE = oc
+        ? repartirEnLineas(oc, detalle).map((d) => ({
+            articleId: d.codigo,
+            cantidad: d.cantidad,
+            costoUnitario: costoPorFila.get(d.fila) ?? 0,
+            ocLinea: d.ocLinea,
+          }))
+        : detalle.map((d) => ({
+            articleId: d.codigo,
+            cantidad: d.cantidad,
+            costoUnitario: costoPorFila.get(d.fila) ?? 0,
+            ocLinea: undefined,
+          }));
+      const totalPE = lineasPE.reduce((a, l) => a + l.cantidad * l.costoUnitario, 0);
+
+      // Controles de costo (aviso de César, 29-dic): el ingreso a costo directo
+      // carga el gasto a la obra, así que no puede pasar si el monto no calza.
+      // 1) El costo no puede superar el precio de la OC.
+      const sobreOC = lineasPE.filter(
+        (l) =>
+          l.ocLinea &&
+          l.ocLinea.pedida > 0 &&
+          l.costoUnitario > (l.ocLinea.monto / l.ocLinea.pedida) * 1.01 + 0.5
+      );
+      if (sobreOC.length > 0) {
+        return NextResponse.json(
+          {
+            error: `El costo supera el precio de la OC ${oc!.numero}: ${sobreOC
+              .map((l) => `${l.articleId} (ingresas ${Math.round(l.costoUnitario)}, la OC dice ${Math.round(l.ocLinea!.monto / l.ocLinea!.pedida)})`)
+              .join("; ")}. Revisa el costo unitario contra la factura.`,
+          },
+          { status: 409 }
+        );
+      }
+      // 2) El total no puede superar el neto de la factura.
+      if (oc && facturaNumero) {
+        const f = await netoFacturaDeOC(oc.numero, facturaNumero);
+        if (f && f.encontrada && totalPE > f.neto * 1.01 + 1) {
+          return NextResponse.json(
+            {
+              error: `El total que ingresas (${Math.round(totalPE).toLocaleString("es-CL")}) supera el neto de la factura ${facturaNumero} (${Math.round(f.neto).toLocaleString("es-CL")}). Revisa cantidades y costos.`,
+            },
+            { status: 409 }
+          );
+        }
+      }
+      // 3) La misma compra no se ingresa dos veces (ni por otra vía).
+      const dup = await buscarIngresoDuplicado(
+        lineasPE.map((l) => ({ articleId: l.articleId, cantidad: l.cantidad })),
+        totalPE
+      );
+      if (dup) {
+        return NextResponse.json(
+          {
+            error: `Esta compra ya está ingresada: ${dup.tipo} ${dup.folio} (${dup.fecha}) con los mismos artículos, cantidades y monto. Si es otra compra, avisa a Adquisiciones.`,
+          },
+          { status: 409 }
+        );
+      }
+      // 4) Doble clic / reintento: solo uno crea el documento.
+      const claveCandado = `pecd:${pedidoId}:${facturaNumero}:${detalle.map((d) => d.fila).join(",")}`;
+      if (!(await tomarCandado(claveCandado))) {
+        return NextResponse.json(
+          { error: "Este ingreso ya se está procesando. Espera unos segundos y recarga antes de reintentar." },
+          { status: 409 }
+        );
+      }
       try {
         const r = await crearParteEntradaCostoDirecto({
           externalId: `${pedidoId}-${Date.now().toString(36)}`,
@@ -423,21 +507,16 @@ export async function POST(request: Request) {
           facturaNumero,
           // Si el artículo está en varias líneas de la OC, cada tramo del parte
           // se liga a la línea que le corresponde.
-          lineas: oc
-            ? repartirEnLineas(oc, detalle).map((d) => ({
-                articleId: d.codigo,
-                cantidad: d.cantidad,
-                costoUnitario: costoPorFila.get(d.fila) ?? 0,
-                ocLinea: d.ocLinea.linea,
-              }))
-            : detalle.map((d) => ({
-                articleId: d.codigo,
-                cantidad: d.cantidad,
-                costoUnitario: costoPorFila.get(d.fila) ?? 0,
-              })),
+          lineas: lineasPE.map((l) => ({
+            articleId: l.articleId,
+            cantidad: l.cantidad,
+            costoUnitario: l.costoUnitario,
+            ...(l.ocLinea ? { ocLinea: l.ocLinea.linea } : {}),
+          })),
         });
         folioEntrada = r.folio;
       } catch (err) {
+        await soltarCandado(claveCandado);
         const message = err instanceof Error ? err.message : "Error desconocido";
         return NextResponse.json({ error: message }, { status: 502 });
       }

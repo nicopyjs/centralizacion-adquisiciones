@@ -2821,6 +2821,43 @@ function DialogoConsumo({
     : ocLeida?.oc === oc
       ? ocLeida
       : { estado: "cargando" };
+  // Facturas del proveedor de la OC elegida (para no digitar un N° cualquiera).
+  type FacturaProv = {
+    tipo: string;
+    numero: number;
+    fecha: string;
+    total: number;
+    saldo: number;
+    vence: string;
+    oc: string;
+  };
+  type DetalleFact = {
+    neto: number;
+    exento: number;
+    iva: number;
+    total: number;
+    comentario: string;
+    ocReferenciada: string;
+    lineas: { descripcion: string; cantidad: number; monto: number }[];
+  };
+  const [factProv, setFactProv] = useState<
+    | { oc: string; estado: "ok"; proveedor: string; lista: FacturaProv[] }
+    | { oc: string; estado: "error"; mensaje: string }
+    | null
+  >(null);
+  const [factDet, setFactDet] = useState<
+    | { clave: string; estado: "ok"; d: DetalleFact | null }
+    | { clave: string; estado: "error" }
+    | null
+  >(null);
+  const ocValida = /^\d{3,8}$/.test(oc);
+  const factProvOc = ocValida && factProv?.oc === oc ? factProv : null;
+  const cargandoFacturas = ocValida && factProv?.oc !== oc;
+  const listaFacturas = factProvOc?.estado === "ok" ? factProvOc.lista : null;
+  // Con la lista cargada, la factura se elige de ahí; sin OC o si falla, se digita.
+  const facturaDeLista = listaFacturas !== null;
+  const facturaElegida = listaFacturas?.find((f) => String(f.numero) === factura) ?? null;
+  const claveDet = facturaElegida ? `${oc}|${facturaElegida.tipo}|${facturaElegida.numero}` : "";
   const [cargando, setCargando] = useState(true);
   // Stock por bodega { BC14: { AICA0081: 10 } }; null mientras carga.
   const [stock, setStock] = useState<Record<string, Record<string, number>> | null>(
@@ -3007,6 +3044,46 @@ function DialogoConsumo({
       .finally(() => setCargando(false));
   }, []);
 
+  useEffect(() => {
+    if (!ocValida) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      fetch(`/api/pedidos/facturas-proveedor?oc=${oc}`, { cache: "no-store", signal: ctl.signal })
+        .then(async (r) => {
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || "No se pudieron leer las facturas.");
+          setFactProv({ oc, estado: "ok", proveedor: d.proveedor ?? "", lista: d.facturas ?? [] });
+        })
+        .catch((e) => {
+          if (e?.name !== "AbortError")
+            setFactProv({ oc, estado: "error", mensaje: e instanceof Error ? e.message : "Error" });
+        });
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [oc, ocValida]);
+
+  useEffect(() => {
+    if (!facturaElegida) return;
+    const ctl = new AbortController();
+    fetch(
+      `/api/pedidos/facturas-proveedor?oc=${oc}&factura=${facturaElegida.numero}&tipo=${encodeURIComponent(facturaElegida.tipo)}`,
+      { cache: "no-store", signal: ctl.signal }
+    )
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        setFactDet({ clave: claveDet, estado: "ok", d: d.detalle ?? null });
+      })
+      .catch((e) => {
+        if (e?.name !== "AbortError") setFactDet({ clave: claveDet, estado: "error" });
+      });
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claveDet]);
+
   async function confirmar() {
     const lineas = seleccion.map((i) => ({
       fila: i.fila,
@@ -3180,28 +3257,6 @@ function DialogoConsumo({
         </label>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className={labelClass}>
-              No. DE FACTURA{conRecepcion ? "" : " (opcional)"}
-            </span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={factura}
-              disabled={enviando}
-              onChange={(e) => {
-                const v = e.target.value.replace(/\D/g, "");
-                setFactura(v);
-                if (!v) {
-                  setOc("");
-                  setOtraOc(false);
-                }
-              }}
-              placeholder="Ej.: 4331"
-              required={conRecepcion}
-              className={inputClass}
-            />
-          </label>
           <div>
             <label htmlFor="consumo-oc" className={labelClass}>
               N° DE OC{conRecepcionOC ? "" : " (opcional)"}
@@ -3209,7 +3264,7 @@ function DialogoConsumo({
             <select
               id="consumo-oc"
               value={otraOc ? "__otra" : oc}
-              disabled={enviando || !factura.trim()}
+              disabled={enviando}
               onChange={(e) => {
                 if (e.target.value === "__otra") {
                   setOtraOc(true);
@@ -3218,13 +3273,13 @@ function DialogoConsumo({
                   setOtraOc(false);
                   setOc(e.target.value);
                 }
+                // La factura es del proveedor de la OC: al cambiar de OC se elige de nuevo.
+                setFactura("");
                 setError(null);
               }}
               className={`${inputClass} disabled:opacity-60`}
             >
-              <option value="">
-                {factura.trim() ? "Elige la OC de la factura" : "Primero el N° de factura"}
-              </option>
+              <option value="">Sin OC</option>
               {ocsAsociadas
                 .filter((n) => {
                   const info = ocsPedido[n];
@@ -3250,24 +3305,147 @@ function DialogoConsumo({
                 type="text"
                 inputMode="numeric"
                 value={oc}
-                disabled={enviando || !factura.trim()}
-                onChange={(e) => setOc(e.target.value.replace(/\D/g, ""))}
+                disabled={enviando}
+                onChange={(e) => {
+                  setOc(e.target.value.replace(/\D/g, ""));
+                  setFactura("");
+                }}
                 placeholder="Ej.: 4331"
                 aria-label="N° de OC"
                 className={`${inputClass} mt-2`}
               />
             )}
           </div>
+          <label className="block">
+            <span className={labelClass}>
+              No. DE FACTURA{conRecepcion ? "" : " (opcional)"}
+            </span>
+            {facturaDeLista ? (
+              <select
+                value={factura}
+                disabled={enviando}
+                onChange={(e) => {
+                  setFactura(e.target.value);
+                  setError(null);
+                }}
+                required={conRecepcion}
+                className={inputClass}
+              >
+                <option value="">
+                  {listaFacturas!.length > 0
+                    ? `Elige la factura de ${factProvOc?.estado === "ok" ? factProvOc.proveedor : "el proveedor"}`
+                    : "El proveedor no tiene facturas en Defontana"}
+                </option>
+                {listaFacturas!.map((f) => (
+                  <option key={`${f.tipo}-${f.numero}`} value={String(f.numero)}>
+                    N° {f.numero}
+                    {f.fecha ? ` · ${f.fecha.split("-").reverse().join("-")}` : ""}
+                    {f.total > 0 ? ` · ${clp(f.total)}` : ""}
+                    {f.saldo > 0.5 ? ` · por pagar ${clp(f.saldo)}` : " · pagada"}
+                    {f.oc ? ` · OC ${f.oc}` : " · sin OC ligada"}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                inputMode="numeric"
+                value={factura}
+                disabled={enviando || cargandoFacturas}
+                onChange={(e) => setFactura(e.target.value.replace(/\D/g, ""))}
+                placeholder={cargandoFacturas ? "Buscando facturas del proveedor…" : "Ej.: 4331"}
+                required={conRecepcion}
+                className={inputClass}
+              />
+            )}
+          </label>
         </div>
+        {cargandoFacturas && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Buscando las facturas del proveedor de la OC en Defontana (puede tardar unos segundos)…
+          </p>
+        )}
+        {factProvOc?.estado === "error" && (
+          <p className="mt-1 text-xs font-semibold text-destructive">
+            No pude traer las facturas del proveedor ({factProvOc.mensaje}). Puedes digitar el N°;
+            se validará contra el proveedor al registrar.
+          </p>
+        )}
+        {facturaElegida && (
+          <div className="mt-2 rounded-md border border-border bg-muted/40 p-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold">
+                Factura {facturaElegida.tipo} N° {facturaElegida.numero}
+              </span>
+              {facturaElegida.fecha && (
+                <span>Emitida {facturaElegida.fecha.split("-").reverse().join("-")}</span>
+              )}
+              <span
+                className={
+                  facturaElegida.saldo > 0.5 ? "font-semibold text-destructive" : "font-semibold text-emerald-700"
+                }
+              >
+                {facturaElegida.saldo > 0.5
+                  ? `Pendiente de pago ${clp(facturaElegida.saldo)}${facturaElegida.vence ? ` · vence ${facturaElegida.vence.split("-").reverse().join("-")}` : ""}`
+                  : "Pagada"}
+              </span>
+            </div>
+            {factDet?.clave !== claveDet && (
+              <p className="mt-1 text-muted-foreground">Leyendo el detalle de la factura…</p>
+            )}
+            {factDet?.clave === claveDet && factDet.estado === "error" && (
+              <p className="mt-1 text-muted-foreground">No se pudo leer el detalle de la factura.</p>
+            )}
+            {factDet?.clave === claveDet && factDet.estado === "ok" && factDet.d && (
+              <>
+                {factDet.d.ocReferenciada && factDet.d.ocReferenciada !== oc && (
+                  <p className="mt-1 font-semibold text-destructive">
+                    ⚠ La factura nombra la OC {factDet.d.ocReferenciada}, no la {oc}. Revisa que sea la correcta.
+                  </p>
+                )}
+                {!factDet.d.ocReferenciada && facturaElegida.oc && facturaElegida.oc !== oc && (
+                  <p className="mt-1 font-semibold text-destructive">
+                    ⚠ En Defontana la factura está ligada a la OC {facturaElegida.oc}, no a la {oc}.
+                  </p>
+                )}
+                <table className="mt-2 w-full">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="pr-2 font-medium">Detalle</th>
+                      <th className="px-2 text-right font-medium">Cant.</th>
+                      <th className="pl-2 text-right font-medium">Monto neto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {factDet.d.lineas.map((l, n) => (
+                      <tr key={n} className="border-t border-border/60">
+                        <td className="pr-2">{l.descripcion || "—"}</td>
+                        <td className="px-2 text-right">{l.cantidad || ""}</td>
+                        <td className="pl-2 text-right">{clp(l.monto)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="mt-2 flex flex-wrap justify-end gap-x-4 font-semibold">
+                  <span>Neto {clp(factDet.d.neto + factDet.d.exento)}</span>
+                  <span>IVA {clp(factDet.d.iva)}</span>
+                  <span>Total {clp(factDet.d.total)}</span>
+                </div>
+                <p className="mt-1 text-right text-muted-foreground">
+                  El parte de entrada no puede superar el neto de la factura.
+                </p>
+              </>
+            )}
+          </div>
+        )}
         <p className="mt-1 text-xs text-muted-foreground">
-          Ingresa la factura con que se recepcionan los artículos (física o en PDF):
-          la OC se habilita después, para elegir la que indica la factura. Solo
-          aparecen OC asociadas a este pedido
+          Primero elige la OC (solo aparecen las asociadas a este pedido
           {conRecepcionOC ? ` en estado ${ESTADOS_OC_ASOCIABLES.join(" o ")}` : ""}
-          ; si la OC está recepcionada en parte, se muestran solo los artículos
-          pendientes de recepción.
+          ): la factura se elige entre las del proveedor de esa OC, pendientes de pago y ya
+          pagadas. Sin OC, el N° de factura se digita y no se puede validar contra el proveedor. Si la OC
+          está recepcionada en parte, se muestran solo los artículos pendientes de recepción.
           {conEntradaDirecta &&
-            " Si indicas también la OC, el parte referencia la OC y la factura queda en la glosa («proveedor FAC-número»); sin OC, la factura es el documento de referencia («Factura Electrónica Compra» + este número)."}
+            " Con OC, el parte referencia la OC y la factura queda en la glosa («proveedor FAC-número»); sin OC, la factura es el documento de referencia («Factura Electrónica Compra» + este número)."}
         </p>
         {conEntradaDirecta && (
           <p className="mt-1 text-xs text-muted-foreground">

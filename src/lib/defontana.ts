@@ -3630,3 +3630,270 @@ function armarDocConvenio(x: DocDeOC, partidas: PartidaDoc[], pendientes: DocPen
   base.cuotas = lista;
   return base;
 }
+
+/**
+ * Neto (afecto + exento) de una factura de compra ligada a la OC, tal como la
+ * registró contabilidad en Defontana. Sirve para que un ingreso a costo directo
+ * no cargue a la obra más de lo que dice la factura.
+ *   - null  : no se pudo consultar (Defontana caído, etc.): el control se omite.
+ *   - { encontrada: false } : la factura aún no está ligada a esa OC.
+ */
+export async function netoFacturaDeOC(
+  numeroOC: number,
+  facturaNumero: number
+): Promise<{ encontrada: false } | { encontrada: true; neto: number; tipo: string } | null> {
+  try {
+    const d = await llamar<{ documents?: DocDeOC[] }>(
+      `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${numeroOC}`
+    );
+    const doc = (d.documents ?? []).find(
+      (x) => String(x.documentNumber ?? "").replace(/\.0$/, "") === String(facturaNumero)
+    );
+    if (!doc || !doc.documentType || !doc.provider) return { encontrada: false };
+    const g = await llamar<{
+      data?: { amountBeforeTaxes?: number | string; amountExempt?: number | string } | null;
+    }>(
+      `/api/Purchase/Get?Provider=${encodeURIComponent(doc.provider)}&DocumentType=${encodeURIComponent(doc.documentType)}&Number=${facturaNumero}`
+    );
+    if (!g.data) return null;
+    const neto = (Number(g.data.amountBeforeTaxes) || 0) + (Number(g.data.amountExempt) || 0);
+    return neto > 0 ? { encontrada: true, neto, tipo: doc.documentType } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ¿Ya se ingresó esta misma compra? Busca, entre los PE y PE_CD vigentes de los
+ * últimos `dias`, uno con el mismo monto total (±$1) y los mismos artículos y
+ * cantidades. Atrapa el doble ingreso aunque el primero se haya hecho con OC, sin
+ * OC, con otra referencia o a mano en el ERP (los casos de las guías repetidas de
+ * nov-2026). null si no hay coincidencia o si Defontana no responde.
+ */
+export async function buscarIngresoDuplicado(
+  lineas: { articleId: string; cantidad: number }[],
+  total: number,
+  dias = 45
+): Promise<{ tipo: string; folio: number; fecha: string } | null> {
+  const firma = (ls: { articleId: string; cantidad: number }[]) => {
+    const m = new Map<string, number>();
+    for (const l of ls) m.set(l.articleId, (m.get(l.articleId) ?? 0) + l.cantidad);
+    return [...m.entries()].sort().map(([a, c]) => `${a}:${Math.round(c * 1000)}`).join("|");
+  };
+  const buscada = firma(lineas);
+  try {
+    const hoy = new Date();
+    const desde = new Date(hoy.getTime() - dias * 864e5).toISOString().slice(0, 10);
+    const hasta = hoy.toISOString().slice(0, 10);
+    const candidatos: { tipo: string; folio: number; fecha: string; anio: string }[] = [];
+    for (let pagina = 0; pagina < 15; pagina++) {
+      const r = await llamar<{
+        data?: {
+          recordsTotal?: number;
+          data?: {
+            folio?: number | string;
+            date?: string;
+            documentTypeId?: string;
+            total?: number | string;
+            status?: string;
+            fiscalYear?: number | string;
+          }[];
+        };
+      }>("/api/Inventory/List", {
+        method: "POST",
+        body: {
+          itemsPerPage: 100,
+          pageNumber: pagina,
+          documentName: null,
+          documentNumber: null,
+          startDate: desde,
+          finishDate: hasta,
+        },
+      });
+      const filas = r.data?.data ?? [];
+      for (const f of filas) {
+        const tipo = f.documentTypeId ?? "";
+        if ((tipo !== "PE" && tipo !== "PE_CD") || f.status !== "A") continue;
+        if (Math.abs((Number(f.total) || 0) - total) > 1) continue;
+        candidatos.push({
+          tipo,
+          folio: Number(f.folio),
+          fecha: f.date ?? "",
+          anio: String(f.fiscalYear ?? (f.date ?? "").slice(0, 4)),
+        });
+      }
+      if (filas.length === 0 || (pagina + 1) * 100 >= (r.data?.recordsTotal ?? 0)) break;
+    }
+    for (const c of candidatos.slice(0, 10)) {
+      const d = await llamar<{
+        stockLoadOutputData?: { details?: { articleId?: string; count?: number }[] } | null;
+      }>(
+        `/api/Inventory/GetDocument?DocumentTypeId=${encodeURIComponent(c.tipo)}&Folio=${c.folio}&FiscalYear=${encodeURIComponent(c.anio)}`
+      ).catch(() => null);
+      const det = d?.stockLoadOutputData?.details ?? [];
+      const f = firma(det.map((x) => ({ articleId: x.articleId ?? "", cantidad: Number(x.count) || 0 })));
+      if (det.length > 0 && f === buscada) return { tipo: c.tipo, folio: c.folio, fecha: c.fecha };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export type FacturaProveedor = {
+  /** documentTypeId de Defontana (FCA, FCE…): hace falta para pedir su detalle. */
+  tipo: string;
+  numero: number;
+  /** "YYYY-MM-DD" de emisión; "" si solo se conoce por lo que se debe. */
+  fecha: string;
+  /** Total con IVA; 0 si solo se conoce por lo que se debe. */
+  total: number;
+  /** Saldo por pagar (0 = pagada). */
+  saldo: number;
+  /** Próximo vencimiento con saldo; "" si está pagada. */
+  vence: string;
+  /** N° de la OC a la que está ligada la factura en Defontana; "" si no lo está. */
+  oc: string;
+};
+
+const cacheFacturasProv = new Map<string, { ts: number; v: FacturaProveedor[] }>();
+
+const normalizaRut = (r: string) => r.replace(/[.\s]/g, "").toUpperCase();
+
+/**
+ * Facturas de compra (sin notas de crédito) de un proveedor, para elegir la
+ * correcta al ingresar un PE_CD. Dos fuentes, ambas filtradas por proveedor
+ * (Purchase/List no filtra por proveedor y tarda más de un minuto por trimestre):
+ *  - las pendientes de pago (Accounting/GetPurchaseDocumentsToPay), y
+ *  - las ligadas a las OC del proveedor de los últimos `dias` (ya pagadas o no).
+ * Caché de 2 min. Lanza error si Defontana no responde, para no confundir
+ * «sin facturas» con «caído».
+ */
+export async function facturasDeProveedor(rut: string, dias = 150): Promise<FacturaProveedor[]> {
+  const clave = normalizaRut(rut);
+  const hit = cacheFacturasProv.get(clave);
+  if (hit && Date.now() - hit.ts < 120_000) return hit.v;
+
+  const [pendientes, ocs] = await Promise.all([
+    documentosPendientesProveedor(rut),
+    // PurchaseOrder/List no reconoce el RUT con puntos (devuelve 0).
+    buscarOCsDeProveedor(rut.replace(/\./g, "")),
+  ]);
+  const limite = new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10);
+  const recientes = ocs.filter((o) => o.fecha >= limite).slice(0, 60);
+
+  const porClave = new Map<string, FacturaProveedor>();
+  const esFactura = (tipo: string) => !/^(NC|ND)/i.test(tipo) && !/^NOTA/i.test(tipo);
+  const clavede = (tipo: string, numero: number) => `${tipo}|${numero}`;
+  for (const d of pendientes) {
+    const numero = Number(d.numero);
+    if (!numero || d.monto <= 0.5 || !esFactura(d.tipo)) continue;
+    porClave.set(clavede(d.tipo, numero), {
+      tipo: d.tipo,
+      numero,
+      fecha: "",
+      total: 0,
+      saldo: d.monto,
+      vence: d.vence,
+      oc: "",
+    });
+  }
+  let fallos = 0;
+  for (let i = 0; i < recientes.length; i += 6) {
+    const lote = await Promise.all(
+      recientes.slice(i, i + 6).map(async (o) => {
+        try {
+          const r = await llamar<{ documents?: DocDeOC[] }>(
+            `/api/Purchase/GetPurchaseDocumentsByOrder?PurchaseOrderNumber=${o.numero}`
+          );
+          return { oc: o.numero, docs: r.documents ?? [] };
+        } catch {
+          fallos++;
+          return { oc: o.numero, docs: [] as DocDeOC[] };
+        }
+      })
+    );
+    for (const { oc, docs } of lote) {
+      for (const x of docs) {
+        const tipo = x.documentType ?? "";
+        const numero = Number(String(x.documentNumber ?? "").replace(/\.0$/, ""));
+        if (!tipo || !numero || !esFactura(tipo)) continue;
+        if (normalizaRut(x.provider ?? "") !== clave) continue;
+        const previo = porClave.get(clavede(tipo, numero));
+        porClave.set(clavede(tipo, numero), {
+          tipo,
+          numero,
+          fecha: (x.emissionDate ?? "").slice(0, 10),
+          total: Number(x.total) || 0,
+          saldo: previo?.saldo ?? 0,
+          vence: previo?.vence ?? "",
+          oc: String(oc),
+        });
+      }
+    }
+  }
+  // Si casi todas las consultas fallaron, Defontana no está respondiendo.
+  if (recientes.length > 0 && fallos > recientes.length / 2) {
+    throw new Error("Defontana no respondió al buscar las facturas del proveedor. Reintenta.");
+  }
+  const v = [...porClave.values()].sort(
+    (a, b) => (b.fecha || b.vence).localeCompare(a.fecha || a.vence) || b.numero - a.numero
+  );
+  cacheFacturasProv.set(clave, { ts: Date.now(), v });
+  if (cacheFacturasProv.size > 40) cacheFacturasProv.delete(cacheFacturasProv.keys().next().value!);
+  return v;
+}
+
+export type DetalleFacturaCompra = {
+  neto: number;
+  exento: number;
+  iva: number;
+  total: number;
+  comentario: string;
+  /** OC que la factura nombra (campo «Orden de compra» o documento de referencia); "" si ninguna. */
+  ocReferenciada: string;
+  lineas: { descripcion: string; cantidad: number; monto: number }[];
+};
+
+/** Detalle de una factura de compra (solo lectura, Purchase/Get). null si Defontana no la entrega. */
+export async function detalleFacturaCompra(
+  rut: string,
+  tipo: string,
+  numero: number
+): Promise<DetalleFacturaCompra | null> {
+  const g = await llamar<{
+    data?: {
+      amountBeforeTaxes?: number | string;
+      amountExempt?: number | string;
+      taxes?: number | string;
+      amountTotal?: number | string;
+      comment?: string | null;
+      referenceDocumentFolio?: number | string | null;
+      customFields?: { name?: string; value?: string }[] | null;
+      purchaseDetails?: { comment?: string | null; nameItem?: string | null; quantity?: number; expenseAmount?: number }[] | null;
+    } | null;
+  }>(
+    `/api/Purchase/Get?Provider=${encodeURIComponent(rut)}&DocumentType=${encodeURIComponent(tipo)}&Number=${numero}`
+  );
+  const d = g.data;
+  if (!d) return null;
+  const campo = d.customFields?.find((c) => /orden de compra/i.test(c.name ?? ""))?.value ?? "";
+  const oc =
+    /\d{3,6}/.exec(campo)?.[0] ??
+    /\bOC[\s\-:#N°º.]*(\d{3,6})\b/i.exec(d.comment ?? "")?.[1] ??
+    (d.referenceDocumentFolio ? /\d{3,6}/.exec(String(d.referenceDocumentFolio))?.[0] : undefined) ??
+    "";
+  return {
+    neto: Number(d.amountBeforeTaxes) || 0,
+    exento: Number(d.amountExempt) || 0,
+    iva: Math.max(0, (Number(d.amountTotal) || 0) - (Number(d.amountBeforeTaxes) || 0) - (Number(d.amountExempt) || 0)),
+    total: Number(d.amountTotal) || 0,
+    comentario: (d.comment ?? "").trim(),
+    ocReferenciada: oc,
+    lineas: (d.purchaseDetails ?? []).map((l) => ({
+      descripcion: (l.nameItem || l.comment || "").trim(),
+      cantidad: Number(l.quantity) || 0,
+      monto: Number(l.expenseAmount) || 0,
+    })),
+  };
+}
